@@ -1,0 +1,77 @@
+name: Build BensinD4 (D4 RC132)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'BensinD4_fix.cpp'
+      - 'D4-Port-Kit-RC132.zip'
+      - '.github/workflows/build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK command-line tools
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK r27d
+        shell: bash
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --install "ndk;27.3.13750724"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$SDK_ROOT"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/27.3.13750724" >> "$GITHUB_ENV"
+          test -x "$SDK_ROOT/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++"
+
+      - name: Extract D4 Port Kit
+        shell: bash
+        run: |
+          test -f D4-Port-Kit-RC132.zip
+          test -f BensinD4_fix.cpp
+          mkdir -p d4kit
+          unzip -q D4-Port-Kit-RC132.zip -d d4kit
+          test -f d4kit/port.py
+          test -f d4kit/PLUGIN_V2.md
+          cp BensinD4_fix.cpp d4kit/BensinD4_fix.cpp
+
+      - name: Build ARM64 plugin and require both engines
+        working-directory: d4kit
+        shell: bash
+        run: |
+          python --version
+          java -version
+          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" --version
+          python port.py BensinD4_fix.cpp --require-both -o BensinD4.so
+          python port.py BensinD4.so --inspect --require-both
+          sha256sum BensinD4.so | tee BensinD4.sha256
+          file BensinD4.so
+
+      - name: Upload BensinD4.so artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BensinD4-Android-ARM64-RC132
+          path: |
+            d4kit/BensinD4.so
+            d4kit/BensinD4.sha256
+          if-no-files-found: error
+          retention-days: 30
