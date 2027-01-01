@@ -1,7 +1,6 @@
 // RepairD4 - servis kendaraan di bengkel pedesaan GTA 5 Android.
 // D4 Plugin V2 | RC132 | ARM64 | engine 1.73 (1730). Enhanced RepairD4.
 #include "d4.hpp"
-#include "d4_touch.hpp"
 #include <stdio.h>
 using namespace d4;
 
@@ -40,7 +39,7 @@ constexpr uint32_t LAMA_SERVIS = 3000; // cadangan ms; durasi per jenis ada di b
 constexpr uint32_t JEDA_CEK    = 200;  // ms, cek posisi saat menu tertutup
 constexpr int BLIP_SPRITE = 402;       // radar_repair (kunci inggris)
 constexpr int BLIP_WARNA  = 17;        // oranye
-constexpr float BLIP_SKALA = 0.9f;
+constexpr float BLIP_SKALA = 1.4f;
 // ID tombol: "RD" + nomor. ID D4 berlaku per plugin, ini sekadar pembeda.
 constexpr uint32_t BTN_SERVIS = 0x52440001u, BTN_PILIH = 0x52440002u, BTN_TUTUP = 0x52440003u;
 }
@@ -170,18 +169,18 @@ static const char* pesanStatus(Status s) {
         case BUKAN_SOPIR: return "Kursi pengemudi harus kamu atau kosong";
         case KELAS_LAIN:  return "Kendaraan ini tidak bisa diservis";
         case BERGERAK:    return "Hentikan kendaraan dulu";
-        default:          return "Tekan S untuk servis";
+        default:          return "D-pad kanan: servis";
     }
 }
 
 // ================================================================ Perbaikan
-enum Jenis { MESIN, BODI, BAN, LENGKAP, JUMLAH_JENIS };
+enum Jenis { MESIN, BODI, BAN, LENGKAP, TANGKI, JUMLAH_JENIS };
 static const char* const NAMA_JENIS[JUMLAH_JENIS] = {
-    "Perbaikan mesin", "Perbaikan bodi", "Perbaikan ban", "Perbaikan lengkap" };
+    "Perbaikan mesin", "Perbaikan bodi", "Perbaikan ban", "Perbaikan lengkap", "Tambal tangki bocor" };
 
 // Durasi berbeda agar servis terasa lebih masuk akal.
 static const uint32_t DURASI_SERVIS[JUMLAH_JENIS] = {
-    3500, 4500, 2500, 6000
+    3500, 4500, 2500, 6000, 4000
 };
 
 static const int RODA[] = { 0, 1, 2, 3, 4, 5, 45, 47 };
@@ -220,6 +219,10 @@ static void perbaiki(int car, Jenis j) {
         case MESIN: perbaikiMesin(car); break;
         case BODI:  perbaikiBodi(car); break;
         case BAN:   perbaikiBan(car); break;
+        case TANGKI:
+            call<SET_VEHICLE_PETROL_TANK_HEALTH>(car, bits(1000.0f));
+            call<SET_VEHICLE_UNDRIVEABLE>(car, 0);
+            break;
         default:
             call<SET_VEHICLE_FIXED>(car);
             call<SET_VEHICLE_DEFORMATION_FIXED>(car);
@@ -284,26 +287,80 @@ struct Servis { bool jalan; bool mesinTadiHidup; int car; Jenis jenis; uint32_t 
 static Servis servis = {};
 static bool menu = false;
 static int pilihan = 0;
-static bool animPemain = false; // animasi montir sedang berjalan
 
 static uint32_t durasiAktif() {
     const int i = int(servis.jenis);
     return (i >= 0 && i < JUMLAH_JENIS) ? DURASI_SERVIS[i] : cfg::LAMA_SERVIS;
 }
 
+// ---- Montir: berjaga di bengkel, mendatangi mobil saat servis.
+static int montir = 0, montirDi = -1, montirFase = 0; // 0 jaga, 1 jalan, 2 kerja
+static Vec rumah, tujuan; static uint32_t mulaiJalan = 0;
+static bool montirHidup() {
+    return montir && ya(call<DOES_ENTITY_EXIST>(montir)) && !ya(call<IS_ENTITY_DEAD>(montir, 0));
+}
+static void suruhJalan(const Vec& v) {
+    call<TASK_GO_STRAIGHT_TO_COORD>(montir, bits(v.x), bits(v.y), bits(v.z), bits(1.0f), -1, bits(0.0f), bits(0.2f));
+}
+static void jagaMontir(int p) {
+    const uint32_t model = 0xF06B849Du;
+    const Vec v = posisi(p);
+    int dekat = -1;
+    for (int i = 0; i < JUMLAH_BENGKEL; ++i) {
+        float dx = v.x - BENGKEL[i].x, dy = v.y - BENGKEL[i].y;
+        if (dx * dx + dy * dy < 70.0f * 70.0f) { dekat = i; break; }
+    }
+    if (montir && dekat != montirDi) {
+        if (ya(call<DOES_ENTITY_EXIST>(montir))) call<DELETE_PED>(uint64_t(uintptr_t(&montir)));
+        montir = 0; montirDi = -1; montirFase = 0;
+    }
+    if (montir || dekat < 0) return;
+    call<REQUEST_MODEL>(model);
+    if (!ya(call<HAS_MODEL_LOADED>(model))) return;
+    const Bengkel& b = BENGKEL[dekat];
+    static float tanah = 0; tanah = 0;
+    if (!ya(call<GET_GROUND_Z_FOR_3D_COORD>(bits(b.x + 3.0f), bits(b.y + 3.0f), bits(b.z + 2.0f),
+                                            uint64_t(uintptr_t(&tanah)), 0, 0))) return;
+    rumah = { b.x + 3.0f, b.y + 3.0f, tanah };
+    montir = int(call<CREATE_PED>(4, model, bits(rumah.x), bits(rumah.y), bits(rumah.z), bits(0.0f), 0, 0));
+    if (!montir) return;
+    montirDi = dekat; montirFase = 0;
+    call<SET_MODEL_AS_NO_LONGER_NEEDED>(model);
+    call<SET_BLOCKING_OF_NON_TEMPORARY_EVENTS>(montir, 1);
+}
+static void montirPulang() {
+    if (montirFase && montirHidup()) { call<CLEAR_PED_TASKS>(montir); suruhJalan(rumah); }
+    montirFase = 0;
+}
+// true kalau servis boleh berjalan (montir sudah bekerja, atau tidak ada montir).
+static bool montirKerja(int car, uint32_t now) {
+    if (!montirHidup()) return true;
+    if (montirFase == 0) { // datangi bagian depan mobil
+        call<GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS>(car, bits(0.0f), bits(3.0f), bits(0.0f));
+        tujuan = { hasilFloat(api->result[0]), hasilFloat(api->result[1]), hasilFloat(api->result[2]) };
+        suruhJalan(tujuan); montirFase = 1; mulaiJalan = now;
+    }
+    if (montirFase == 1) {
+        const Vec m = posisi(montir);
+        const float dx = m.x - tujuan.x, dy = m.y - tujuan.y;
+        const bool sampai = dx * dx + dy * dy < 0.8f;
+        if (!sampai && now - mulaiJalan < 10000) return false;
+        if (!sampai) call<SET_ENTITY_COORDS>(montir, bits(tujuan.x), bits(tujuan.y), bits(tujuan.z - 1.0f), 0, 0, 0, 0);
+        call<SET_ENTITY_HEADING>(montir, bits(hasilFloat(call<GET_ENTITY_HEADING>(car)) + 180.0f));
+        call<TASK_START_SCENARIO_IN_PLACE>(montir, ptr("WORLD_HUMAN_VEHICLE_MECHANIC"), 0, 1);
+        montirFase = 2;
+    }
+    return true;
+}
+
 // Kap mesin (pintu 4) dibuka selama servis; pemain di luar mobil beraksi sebagai montir.
 static void mulaiAnimasi(int car) {
     call<SET_VEHICLE_DOOR_OPEN>(car, 4, 0, 0);
-    const int p = ped();
-    animPemain = p && !call<GET_VEHICLE_PED_IS_IN>(p, 0);
-    if (animPemain) call<TASK_START_SCENARIO_IN_PLACE>(p, ptr("WORLD_HUMAN_VEHICLE_MECHANIC"), 0, 1);
 }
 
 static void stopAnimasi(int car) {
     if (ya(call<DOES_ENTITY_EXIST>(car))) call<SET_VEHICLE_DOOR_SHUT>(car, 4, 0);
-    const int p = ped();
-    if (animPemain && p) call<CLEAR_PED_TASKS>(p);
-    animPemain = false;
+    montirPulang();
 }
 
 // Lepas kunci mesin; hidupkan lagi hanya jika tadi hidup.
@@ -348,41 +405,28 @@ static void selesaiServis() {
         case MESIN: notif("~g~Mesin kendaraan sudah diperbaiki"); break;
         case BODI:  notif("~g~Bodi kendaraan sudah diperbaiki"); break;
         case BAN:   notif("~g~Ban kendaraan sudah diperbaiki"); break;
+        case TANGKI: notif("~g~Tangki sudah ditambal. Isi bensin di SPBU"); break;
         default:    notif("~g~Kendaraan sudah diperbaiki sepenuhnya"); break;
     }
 }
 
-// ================================================================ Touchscreen
-static bool layout() {
-    // Tombol kecil di atas, kiri ikon kamera, jauh dari kontrol mengemudi dan radar.
-    return touchButton(cfg::BTN_SERVIS, "S", 0.30f, 0.08f, 0.07f, 0.09f)
-        && touchButton(cfg::BTN_PILIH,  "P", 0.35f, 0.08f, 0.07f, 0.09f)
-        && touchButton(cfg::BTN_TUTUP,  "X", 0.40f, 0.08f, 0.07f, 0.09f);
-}
-D4_TOUCH(layout)
-
+// ================================================================ Tombol D-pad
 enum { TAP_SERVIS = 1, TAP_PILIH = 2, TAP_TUTUP = 4 };
 
-// Tap dihitung saat jari dilepas di dalam tombol.
+// Hanya dipanggil saat di bengkel: fungsi asli D-pad dimatikan supaya tidak bentrok.
 static int bacaTap() {
-    static int ditekan = 0;
+    static const int ASLI[] = { 19, 20, 27, 47, 48, 74, 85, 172, 173, 174, 175, 187, 189, 190 };
+    for (int c : ASLI) call<DISABLE_CONTROL_ACTION>(0, c, 1);
     int tap = 0;
-    TouchEvent e{};
-    for (int i = 0; i < 64 && pollTouch(e); ++i) {
-        if (e.action == TouchCancelAll) { ditekan = 0; tap = 0; continue; }
-        const int m = e.id == cfg::BTN_SERVIS ? TAP_SERVIS : e.id == cfg::BTN_PILIH ? TAP_PILIH
-                    : e.id == cfg::BTN_TUTUP ? TAP_TUTUP : 0;
-        if (!m) continue;
-        if (e.action == TouchDown) ditekan |= m;
-        else if (e.action == TouchCancel) ditekan &= ~m;
-        else if (e.action == TouchUp) { if (ditekan & m) tap |= m; ditekan &= ~m; }
-    }
+    if (ya(call<IS_DISABLED_CONTROL_JUST_PRESSED>(0, 190))) tap |= TAP_SERVIS; // kanan
+    if (ya(call<IS_DISABLED_CONTROL_JUST_PRESSED>(0, 187))) tap |= TAP_PILIH;  // bawah
+    if (ya(call<IS_DISABLED_CONTROL_JUST_PRESSED>(0, 189))) tap |= TAP_TUTUP;  // kiri
     return tap;
 }
 
 // ================================================================ Tampilan
 static void gambarMenu(const Konteks& k) {
-    kotak(0.50f, 0.31f, 0.30f, 0.32f, 0, 0, 0, 175);
+    kotak(0.50f, 0.33f, 0.30f, 0.36f, 0, 0, 0, 175);
     teks(k.bengkel >= 0 ? BENGKEL[k.bengkel].nama : "Bengkel", 0.36f, 0.160f);
     for (int i = 0; i < JUMLAH_JENIS; ++i) {
         const float y = 0.210f + 0.040f * i;
@@ -396,14 +440,14 @@ static void gambarMenu(const Konteks& k) {
         const float isi = 0.28f * rasio;
         char info[64];
         snprintf(info, sizeof info, "Memperbaiki... %d%%", int(rasio * 100.0f));
-        teks(info, 0.37f, 0.365f);
-        kotak(0.50f, 0.410f, 0.28f, 0.014f, 65, 65, 65, 230);
+        teks(info, 0.37f, 0.405f);
+        kotak(0.50f, 0.450f, 0.28f, 0.014f, 65, 65, 65, 230);
         if (isi > 0.0f)
-            kotak(0.36f + isi * 0.5f, 0.410f, isi, 0.014f, 230, 120, 20, 255);
-        teks("Jangan keluar atau gerakkan kendaraan", 0.36f, 0.435f);
+            kotak(0.36f + isi * 0.5f, 0.450f, isi, 0.014f, 230, 120, 20, 255);
+        teks("Jangan keluar atau gerakkan kendaraan", 0.36f, 0.475f);
     } else {
-        teks("P = ganti, S = kerjakan", 0.36f, 0.380f);
-        teks("Kendaraan harus berhenti", 0.36f, 0.410f);
+        teks("Bawah: ganti  Kanan: kerjakan", 0.36f, 0.420f);
+        teks("Kiri: tutup", 0.36f, 0.450f);
     }
 }
 
@@ -414,7 +458,7 @@ static uint32_t waktuLalu = 0, cekLalu = 0;
 static void tutupMenu() { batalServis(); menu = false; }
 
 static bool init() {
-    if ((engine != 1611 && engine != 1730) || !touchApi || !api->result) return false;
+    if ((engine != 1611 && engine != 1730) || !api->result) return false;
     bacaIni();
     return true;
 }
@@ -424,15 +468,16 @@ static void tick(uint32_t now) {
     waktuLalu = now;
     if (dt > 100) dt = 100; // jeda panjang (pause/loading) tidak menyelesaikan servis
 
-    const int tap = bacaTap();          // selalu dikuras tiap tick
     if (ya(call<IS_PAUSE_MENU_ACTIVE>())) return;
     rawatBlip(now);
 
     const int p = ped();
     if (!p || ya(call<IS_ENTITY_DEAD>(p, 0))) { tutupMenu(); konteks = { JAUH, 0, -1 }; return; }
 
-    if (menu || tap || now - cekLalu >= cfg::JEDA_CEK) { konteks = periksa(p); cekLalu = now; }
+    if (menu || now - cekLalu >= cfg::JEDA_CEK) { konteks = periksa(p); cekLalu = now; }
     const Konteks& k = konteks;
+    jagaMontir(p);
+    const int tap = (menu || k.bengkel >= 0) ? bacaTap() : 0;
 
     if (tap & TAP_TUTUP) {
         tutupMenu();
@@ -455,7 +500,7 @@ static void tick(uint32_t now) {
         notif(s);
     }
 
-    if (servis.jalan) {
+    if (servis.jalan && montirKerja(servis.car, now)) {
         const uint32_t total = durasiAktif();
         if (dt > total - (servis.berlalu < total ? servis.berlalu : total))
             servis.berlalu = total;
@@ -468,12 +513,15 @@ static void tick(uint32_t now) {
 
     if (menu) gambarMenu(k);
     else if (k.bengkel >= 0) {
-        kotak(0.50f, 0.170f, 0.30f, 0.040f, 0, 0, 0, 160);
         teks(pesanStatus(k.status), 0.37f, 0.158f);
     }
 }
 
 D4_PLUGIN_V2(init, tick, 0,
+    REQUEST_MODEL, HAS_MODEL_LOADED, CREATE_PED, DELETE_PED, SET_MODEL_AS_NO_LONGER_NEEDED,
+    SET_BLOCKING_OF_NON_TEMPORARY_EVENTS, TASK_GO_STRAIGHT_TO_COORD, GET_GROUND_Z_FOR_3D_COORD,
+    GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS, GET_ENTITY_HEADING, SET_ENTITY_HEADING, SET_ENTITY_COORDS,
+    DISABLE_CONTROL_ACTION, IS_DISABLED_CONTROL_JUST_PRESSED,
     PLAYER_PED_ID, GET_VEHICLE_PED_IS_IN, GET_PED_IN_VEHICLE_SEAT, DOES_ENTITY_EXIST, IS_ENTITY_DEAD,
     GET_ENTITY_COORDS, GET_ENTITY_SPEED, GET_VEHICLE_CLASS, GET_IS_VEHICLE_ENGINE_RUNNING, SET_VEHICLE_ENGINE_ON,
     SET_VEHICLE_ENGINE_HEALTH, GET_VEHICLE_ENGINE_HEALTH, SET_VEHICLE_PETROL_TANK_HEALTH, GET_VEHICLE_PETROL_TANK_HEALTH,
