@@ -1,0 +1,37 @@
+name: Build TowD4
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'TowD4.cpp'
+      - '.github/workflows/tow.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+      - name: Build
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --install "ndk;27.3.13750724"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724"
+          unzip -q D4-Port-Kit-RC132.zip -d d4kit
+          cp TowD4.cpp d4kit/
+          cd d4kit
+          python port.py TowD4.cpp --require-both -o TowD4.so
+          python port.py TowD4.so --inspect --require-both
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TowD4
+          path: d4kit/TowD4.so
+          if-no-files-found: error
