@@ -355,9 +355,9 @@ static void selesaiServis() {
 // ================================================================ Touchscreen
 static bool layout() {
     // Tombol kecil di atas, kiri ikon kamera, jauh dari kontrol mengemudi dan radar.
-    return touchButton(cfg::BTN_SERVIS, "S", 0.30f, 0.08f, 0.045f, 0.09f)
-        && touchButton(cfg::BTN_PILIH,  "P", 0.35f, 0.08f, 0.045f, 0.09f)
-        && touchButton(cfg::BTN_TUTUP,  "X", 0.40f, 0.08f, 0.045f, 0.09f);
+    return touchButton(cfg::BTN_SERVIS, "S", 0.30f, 0.08f, 0.07f, 0.09f)
+        && touchButton(cfg::BTN_PILIH,  "P", 0.35f, 0.08f, 0.07f, 0.09f)
+        && touchButton(cfg::BTN_TUTUP,  "X", 0.40f, 0.08f, 0.07f, 0.09f);
 }
 D4_TOUCH(layout)
 
