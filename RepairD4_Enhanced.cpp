@@ -165,7 +165,7 @@ static const char* pesanStatus(Status s) {
         case BUKAN_SOPIR: return "Kursi pengemudi harus kamu atau kosong";
         case KELAS_LAIN:  return "Kendaraan ini tidak bisa diservis";
         case BERGERAK:    return "Hentikan kendaraan dulu";
-        default:          return "Tekan SERVIS";
+        default:          return "Tekan S untuk servis";
     }
 }
 
@@ -222,6 +222,56 @@ static void perbaiki(int car, Jenis j) {
             perbaikiBan(car);
             break;
     }
+}
+
+// ================================================================ Oli dan HUD kondisi
+// Oli hanya simulasi plugin (GTA 5 tidak punya oli), belum disimpan setelah game ditutup.
+struct Oli { int car; float isi; };
+static Oli oli[32]; static int oliBerikut = 0;
+static float& oliMobil(int car) {
+    for (auto& o : oli) if (o.car == car) return o.isi;
+    Oli& o = oli[oliBerikut++ % 32]; o = { car, 80.0f }; return o.isi;
+}
+
+static void barKondisi(const char* nama, float persen, float y) {
+    teks(nama, 0.150f, y - 0.018f);
+    int nyala = int(persen / 10.0f + 0.999f);
+    for (int i = 0; i < 10; ++i) {
+        const float x = 0.1975f + 0.0068f * i;
+        if (i >= nyala)       kotak(x, y, 0.0054f, 0.016f, 75, 75, 75, 220);
+        else if (persen < 25) kotak(x, y, 0.0054f, 0.016f, 220, 50, 50, 255);
+        else                  kotak(x, y, 0.0054f, 0.016f, 245, 245, 245, 255);
+    }
+}
+
+static float batas(float v) { return v < 0 ? 0 : (v > 100 ? 100 : v); }
+
+// Tampil di bawah peta saat pemain menyetir.
+static void hudKondisi(int p, uint32_t dt) {
+    const int car = int(call<GET_VEHICLE_PED_IS_IN>(p, 0));
+    if (!car || int(call<GET_PED_IN_VEHICLE_SEAT>(car, -1, 0)) != p) return;
+    const int kelas = int(call<GET_VEHICLE_CLASS>(car));
+    if (kelas == 13 || kelas == 14 || kelas == 15 || kelas == 16 || kelas == 21) return;
+
+    const float detik = dt / 1000.0f;
+    float& o = oliMobil(car);
+    float mesin = hasilFloat(call<GET_VEHICLE_ENGINE_HEALTH>(car));
+    if (ya(call<GET_IS_VEHICLE_ENGINE_RUNNING>(car))) {
+        o = batas(o - (0.02f + 0.002f * hasilFloat(call<GET_ENTITY_SPEED>(car))) * detik);
+        // Oli habis: mesin aus pelan-pelan, tapi tidak sampai hancur.
+        if (o <= 0 && mesin > 300.0f) {
+            mesin -= 5.0f * detik;
+            call<SET_VEHICLE_ENGINE_HEALTH>(car, bits(mesin));
+        }
+    }
+    const float pm = batas(mesin / 10.0f);
+    const float pb = batas(hasilFloat(call<GET_VEHICLE_BODY_HEALTH>(car)) / 10.0f);
+    barKondisi("MESIN", pm, 0.250f);
+    barKondisi("OLI",   o,  0.282f);
+    barKondisi("BODI",  pb, 0.314f);
+    if (pm < 40)      teks("Mesin rusak! Ke bengkel", 0.150f, 0.330f);
+    else if (o < 20)  teks("Oli menipis! Ke bengkel", 0.150f, 0.330f);
+    else if (pb < 60) teks("Bodi rusak", 0.150f, 0.330f);
 }
 
 // ================================================================ Proses servis
@@ -284,6 +334,7 @@ static void selesaiServis() {
         return;
     }
     perbaiki(servis.car, servis.jenis);
+    if (servis.jenis == MESIN || servis.jenis == LENGKAP) oliMobil(servis.car) = 100.0f; // ganti oli
     stopAnimasi(servis.car);
     lepasMesin();
     servis.jalan = false;
@@ -298,10 +349,10 @@ static void selesaiServis() {
 
 // ================================================================ Touchscreen
 static bool layout() {
-    // Baris tombol di bawah tengah, jauh dari kontrol mengemudi dan radar.
-    return touchButton(cfg::BTN_SERVIS, "SERVIS", 0.38f, 0.92f, 0.11f, 0.09f)
-        && touchButton(cfg::BTN_PILIH,  "PILIH",  0.50f, 0.92f, 0.11f, 0.09f)
-        && touchButton(cfg::BTN_TUTUP,  "TUTUP",  0.62f, 0.92f, 0.11f, 0.09f);
+    // Tombol kecil di atas, kiri ikon kamera, jauh dari kontrol mengemudi dan radar.
+    return touchButton(cfg::BTN_SERVIS, "S", 0.30f, 0.08f, 0.045f, 0.09f)
+        && touchButton(cfg::BTN_PILIH,  "P", 0.35f, 0.08f, 0.045f, 0.09f)
+        && touchButton(cfg::BTN_TUTUP,  "X", 0.40f, 0.08f, 0.045f, 0.09f);
 }
 D4_TOUCH(layout)
 
@@ -346,7 +397,7 @@ static void gambarMenu(const Konteks& k) {
             kotak(0.36f + isi * 0.5f, 0.410f, isi, 0.014f, 230, 120, 20, 255);
         teks("Jangan keluar atau gerakkan kendaraan", 0.36f, 0.435f);
     } else {
-        teks("PILIH = ganti, SERVIS = kerjakan", 0.36f, 0.380f);
+        teks("P = ganti, S = kerjakan", 0.36f, 0.380f);
         teks("Kendaraan harus berhenti", 0.36f, 0.410f);
     }
 }
@@ -408,6 +459,8 @@ static void tick(uint32_t now) {
         if (servis.berlalu >= total) selesaiServis();
     }
 
+    hudKondisi(p, dt);
+
     if (menu) gambarMenu(k);
     else if (k.bengkel >= 0) {
         kotak(0.50f, 0.170f, 0.30f, 0.040f, 0, 0, 0, 160);
@@ -425,4 +478,5 @@ D4_PLUGIN_V2(init, tick, 0,
     ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME, BEGIN_TEXT_COMMAND_THEFEED_POST, END_TEXT_COMMAND_THEFEED_POST_TICKER,
     BEGIN_TEXT_COMMAND_DISPLAY_TEXT, END_TEXT_COMMAND_DISPLAY_TEXT, SET_TEXT_FONT, SET_TEXT_SCALE, SET_TEXT_COLOUR,
     DRAW_RECT, IS_PAUSE_MENU_ACTIVE,
-    SET_VEHICLE_DOOR_OPEN, SET_VEHICLE_DOOR_SHUT, TASK_START_SCENARIO_IN_PLACE, CLEAR_PED_TASKS)
+    SET_VEHICLE_DOOR_OPEN, SET_VEHICLE_DOOR_SHUT, TASK_START_SCENARIO_IN_PLACE, CLEAR_PED_TASKS,
+    GET_VEHICLE_BODY_HEALTH)
