@@ -433,9 +433,9 @@ static int bacaTap() {
     static const int ASLI[] = { 19, 20, 27, 47, 48, 74, 85, 172, 173, 174, 175, 187, 189, 190 };
     for (int c : ASLI) call<DISABLE_CONTROL_ACTION>(0, c, 1);
     int tap = 0;
-    if (ya(call<IS_DISABLED_CONTROL_JUST_PRESSED>(0, 190))) tap |= TAP_SERVIS; // kanan
-    if (ya(call<IS_DISABLED_CONTROL_JUST_PRESSED>(0, 187))) tap |= TAP_PILIH;  // bawah
-    if (ya(call<IS_DISABLED_CONTROL_JUST_PRESSED>(0, 189))) tap |= TAP_TUTUP;  // kiri
+    if (ya(call<IS_DISABLED_CONTROL_JUST_PRESSED>(0, 173))) tap |= TAP_SERVIS; // panah bawah
+    if (ya(call<IS_DISABLED_CONTROL_JUST_PRESSED>(0, 172))) tap |= TAP_PILIH;  // panah atas
+    if (ya(call<IS_DISABLED_CONTROL_JUST_PRESSED>(0, 174))) tap |= TAP_TUTUP;  // panah kiri
     const int car = int(call<GET_VEHICLE_PED_IS_IN>(ped(), 0));
     barisDerek = car && (ya(call<IS_VEHICLE_MODEL>(car, 0xB12314E0u)) || ya(call<IS_VEHICLE_MODEL>(car, 0xE5A2D6C6u)));
     const float x = barisDerek ? 0.64f : 0.30f, y = barisDerek ? 0.17f : 0.07f;
