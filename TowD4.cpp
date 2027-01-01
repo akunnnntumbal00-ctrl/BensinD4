@@ -15,10 +15,37 @@ static void teks(const char* s,float x,float y){
 // Panah bisa terkirim sebagai tombol (172/173/175) atau sebagai analog kanan (1/2), jadi dua-duanya dibaca.
 static float nilai(int c){return real(uint32_t(call<GET_DISABLED_CONTROL_NORMAL>(0,c)));}
 static bool tekan(int c){return call<IS_DISABLED_CONTROL_PRESSED>(0,c)&0xff;}
+// Slamtruck: tombol A mengunci / melepas mobil di atas bak.
+struct V3{float x,y,z;};
+static V3 hasil(){return {real(uint32_t(api->result[0])),real(uint32_t(api->result[1])),real(uint32_t(api->result[2]))};}
+static void slam(int p,int truk){
+    static int muatan=0,trukMuat=0;
+    bool ada=muatan&&(call<DOES_ENTITY_EXIST>(muatan)&0xff);
+    if(!ada)muatan=0;
+    bool a=(call<IS_DISABLED_CONTROL_JUST_PRESSED>(0,201)&0xff)||(call<IS_DISABLED_CONTROL_JUST_PRESSED>(0,191)&0xff);
+    if(a&&muatan&&trukMuat==truk){ call<DETACH_ENTITY>(muatan,1,1); muatan=0; }
+    else if(a){
+        static uint64_t daftar[9]; for(auto& d:daftar)d=0; daftar[0]=8;
+        call<GET_PED_NEARBY_VEHICLES>(p,uint64_t(uintptr_t(daftar)));
+        for(int i=1;i<=8;++i){
+            int m=int(daftar[i]); if(!m||m==truk||!(call<DOES_ENTITY_EXIST>(m)&0xff))continue;
+            call<GET_ENTITY_COORDS>(m,1); V3 w=hasil();
+            call<GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS>(truk,bits(w.x),bits(w.y),bits(w.z)); V3 o=hasil();
+            if(o.x<-1.8f||o.x>1.8f||o.y<-8.0f||o.y>1.0f||o.z<0.0f||o.z>3.5f)continue; // harus di atas bak
+            call<GET_ENTITY_ROTATION>(m,2); V3 rm=hasil();
+            call<GET_ENTITY_ROTATION>(truk,2); V3 rt=hasil();
+            call<ATTACH_ENTITY_TO_ENTITY>(m,truk,0,bits(o.x),bits(o.y),bits(o.z),
+                bits(rm.x-rt.x),bits(rm.y-rt.y),bits(rm.z-rt.z),0,0,0,0,2,1);
+            muatan=m; trukMuat=truk; break;
+        }
+    }
+    teks(muatan&&trukMuat==truk?"Mobil terkunci. A = lepas":"A = kunci mobil di bak",.28f,.07f);
+}
 static void derek(int p,float dt){
     static float lengan=0.5f; static int trukLama=0;
     int car=int(call<GET_VEHICLE_PED_IS_IN>(p,0));
     if(!car||int(call<GET_PED_IN_VEHICLE_SEAT>(car,-1,0))!=p)return;
+    if(call<IS_VEHICLE_MODEL>(car,0xC1A8A914u)&0xff){slam(p,car);return;}
     if(!(call<IS_VEHICLE_MODEL>(car,0xB12314E0u)&0xff)&&!(call<IS_VEHICLE_MODEL>(car,0xE5A2D6C6u)&0xff))return;
     if(car!=trukLama){trukLama=car;lengan=0.5f;}
     static const int PANAH[]={27,172,173}; for(int c:PANAH)call<DISABLE_CONTROL_ACTION>(0,c,1);
@@ -47,7 +74,8 @@ static void tick(uint32_t now){
     if(dt>0.25f)dt=0.25f;
     int p=ped(); if(p)derek(p,dt);
 }
-D4_PLUGIN_V2(init,tick,0,PLAYER_PED_ID,GET_VEHICLE_PED_IS_IN,GET_PED_IN_VEHICLE_SEAT,IS_VEHICLE_MODEL,
+D4_PLUGIN_V2(init,tick,0,DOES_ENTITY_EXIST,DETACH_ENTITY,GET_PED_NEARBY_VEHICLES,GET_ENTITY_COORDS,
+    GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS,GET_ENTITY_ROTATION,ATTACH_ENTITY_TO_ENTITY,PLAYER_PED_ID,GET_VEHICLE_PED_IS_IN,GET_PED_IN_VEHICLE_SEAT,IS_VEHICLE_MODEL,
     SET_VEHICLE_TOW_TRUCK_ARM_POSITION,GET_ENTITY_ATTACHED_TO_TOW_TRUCK,DETACH_VEHICLE_FROM_TOW_TRUCK,
     DISABLE_CONTROL_ACTION,GET_DISABLED_CONTROL_NORMAL,SET_TEXT_FONT,SET_TEXT_SCALE,SET_TEXT_COLOUR,
     BEGIN_TEXT_COMMAND_DISPLAY_TEXT,ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME,END_TEXT_COMMAND_DISPLAY_TEXT,IS_DISABLED_CONTROL_PRESSED,IS_DISABLED_CONTROL_JUST_PRESSED,GET_ENTITY_SPEED)
