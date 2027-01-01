@@ -1,5 +1,4 @@
 #include "d4.hpp"
-#include "d4_touch.hpp"
 using namespace d4;
 
 struct Spot{float x,y,z;};
@@ -15,13 +14,10 @@ static const Spot SPBU[]={
 // Bensin per mobil (selama game berjalan saja, belum disimpan).
 struct Rec{int car;float fuel;};
 static Rec rec[32]; static int nextRec=0;
-static bool isi=false,pencet=false,blipDibuat=false;
+static bool isi=false,blipDibuat=false;
 static uint32_t lalu=0;
 static bool rbLalu=false;
 static int mogok=0; // mobil yang mati karena bensin habis
-
-static bool layout(){return touchButton(1,"ISI",.92f,.38f,.12f,.09f);}
-D4_TOUCH(layout)
 
 static uint64_t str(const char* s){return uint64_t(uintptr_t(s));}
 static float& tangki(int car){
@@ -63,7 +59,7 @@ static bool dekatMobil(int p,int car){
     return dx*dx+dy*dy+dz*dz<25.0f;
 }
 static void teks(const char* s,float x,float y){
-    call<SET_TEXT_FONT>(0); call<SET_TEXT_SCALE>(bits(0),bits(.38f));
+    call<SET_TEXT_FONT>(0); call<SET_TEXT_SCALE>(bits(0),bits(.30f));
     call<SET_TEXT_COLOUR>(255,255,255,255);
     call<BEGIN_TEXT_COMMAND_DISPLAY_TEXT>(str("STRING"));
     call<ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME>(str(s));
@@ -72,18 +68,10 @@ static void teks(const char* s,float x,float y){
 static void kotak(float x,float y,float w,float h,int r,int g,int b){
     call<DRAW_RECT>(bits(x),bits(y),bits(w),bits(h),r,g,b,220,0);
 }
-static bool init(){return touchApi && (engine==1611||engine==1730);}
+static bool init(){return engine==1611||engine==1730;}
 static void tick(uint32_t now){
     float dt=lalu?(now-lalu)/1000.0f:0; lalu=now;
     if(dt>0.25f)dt=0.25f;
-    TouchEvent e{};
-    for(int i=0;i<64&&pollTouch(e);++i){
-        if(e.action==TouchCancelAll){pencet=false;continue;}
-        if(e.id!=1)continue;
-        if(e.action==TouchDown)pencet=true;
-        if(e.action==TouchCancel)pencet=false;
-        if(e.action==TouchUp&&pencet){pencet=false;isi=!isi;}
-    }
     if(!blipDibuat){
         for(const Spot& s:SPBU){
             int b=int(call<ADD_BLIP_FOR_COORD>(bits(s.x),bits(s.y),bits(s.z)));
@@ -125,19 +113,25 @@ static void tick(uint32_t now){
 
     if(isi&&luar)mulaiAnim(p); else stopAnim();
 
-    // Bar bersegmen seperti RPM: 15 kotak kecil, merah kalau hampir habis.
-    int nyala=int(f*15.0f/100.0f+0.999f); if(nyala>15)nyala=15;
-    for(int i=0;i<15;++i){
-        float x=.0195f+i*.0098f;
-        if(i>=nyala)kotak(x,.282f,.0078f,.016f,55,55,55);
-        else if(f<15)kotak(x,.282f,.0078f,.016f,220,50,50);
-        else kotak(x,.282f,.0078f,.016f,214,178,70);
+    // HUD di bawah speedometer: ikon pom, tulisan BENSIN, 10 segmen.
+    // Ikon pom: badan, kaca, alas, selang.
+    kotak(.6475f,.755f,.0075f,.030f,255,255,255);
+    kotak(.6475f,.748f,.0048f,.009f,30,30,30);
+    kotak(.6475f,.771f,.0100f,.004f,255,255,255);
+    kotak(.6540f,.757f,.0018f,.020f,255,255,255);
+    kotak(.6527f,.745f,.0030f,.004f,255,255,255);
+    teks("BENSIN",.660f,.743f);
+    int nyala=int(f/10.0f+0.999f); if(nyala>10)nyala=10;
+    for(int i=0;i<10;++i){
+        float x=.7115f+i*.0082f;
+        if(i>=nyala)kotak(x,.755f,.0064f,.016f,75,75,75);
+        else if(f<15)kotak(x,.755f,.0064f,.016f,220,50,50);
+        else kotak(x,.755f,.0064f,.016f,245,245,245);
     }
-    teks("BENSIN",.015f,.235f);
-    if(isi)teks("Mengisi...",.015f,.400f);
-    else if(spbu)teks("SPBU: berhenti lalu tekan RB / ISI",.015f,.400f);
-    else if(f<=0)teks("Bensin habis!",.015f,.400f);
-    else if(f<15)teks("Bensin hampir habis",.015f,.400f);
+    if(isi)teks("Mengisi...",.645f,.785f);
+    else if(spbu)teks("SPBU: berhenti lalu tekan RB",.645f,.785f);
+    else if(f<=0)teks("Bensin habis!",.645f,.785f);
+    else if(f<15)teks("Bensin hampir habis",.645f,.785f);
 }
 D4_PLUGIN_V2(init,tick,0,PLAYER_PED_ID,GET_VEHICLE_PED_IS_IN,GET_PED_IN_VEHICLE_SEAT,GET_VEHICLE_CLASS,
     GET_ENTITY_SPEED,GET_ENTITY_COORDS,GET_IS_VEHICLE_ENGINE_RUNNING,SET_VEHICLE_ENGINE_ON,
