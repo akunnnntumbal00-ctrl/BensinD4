@@ -125,7 +125,7 @@ static void tick(uint32_t now){
         if(jarak2(t,m.x,m.y)>15.0f*15.0f&&now-mulai<40000)return;
         // Naikkan ke bak lalu kunci.
         call<SET_VEHICLE_FORWARD_SPEED>(truk,bits(0));
-        call<ATTACH_ENTITY_TO_ENTITY>(mobil,truk,0,bits(0),bits(-2.8f),bits(1.1f),bits(0),bits(0),bits(0),0,0,0,0,2,1);
+        call<ATTACH_ENTITY_TO_ENTITY>(mobil,truk,0,bits(0),bits(-2.8f),bits(0.95f),bits(7.0f),bits(0),bits(0),0,0,0,0,2,1);
         call<SET_PED_INTO_VEHICLE>(p,diMobil?mobil:truk,diMobil?-1:0);
         call<TASK_VEHICLE_DRIVE_TO_COORD_LONGRANGE>(sopir,truk,bits(tx),bits(ty),bits(tz),bits(18.0f),786603,bits(15.0f));
         fase=ANTAR;mulai=now;tahanBawah=0;
