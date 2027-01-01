@@ -229,10 +229,26 @@ struct Servis { bool jalan; bool mesinTadiHidup; int car; Jenis jenis; uint32_t 
 static Servis servis = {};
 static bool menu = false;
 static int pilihan = 0;
+static bool animPemain = false; // animasi montir sedang berjalan
 
 static uint32_t durasiAktif() {
     const int i = int(servis.jenis);
     return (i >= 0 && i < JUMLAH_JENIS) ? DURASI_SERVIS[i] : cfg::LAMA_SERVIS;
+}
+
+// Kap mesin (pintu 4) dibuka selama servis; pemain di luar mobil beraksi sebagai montir.
+static void mulaiAnimasi(int car) {
+    call<SET_VEHICLE_DOOR_OPEN>(car, 4, 0, 0);
+    const int p = ped();
+    animPemain = p && !call<GET_VEHICLE_PED_IS_IN>(p, 0);
+    if (animPemain) call<TASK_START_SCENARIO_IN_PLACE>(p, ptr("WORLD_HUMAN_VEHICLE_MECHANIC"), 0, 1);
+}
+
+static void stopAnimasi(int car) {
+    if (ya(call<DOES_ENTITY_EXIST>(car))) call<SET_VEHICLE_DOOR_SHUT>(car, 4, 0);
+    const int p = ped();
+    if (animPemain && p) call<CLEAR_PED_TASKS>(p);
+    animPemain = false;
 }
 
 // Lepas kunci mesin; hidupkan lagi hanya jika tadi hidup.
@@ -243,6 +259,7 @@ static void lepasMesin() {
 
 static void batalServis() {
     if (!servis.jalan) return;
+    stopAnimasi(servis.car);
     lepasMesin();
     servis.jalan = false;
 }
@@ -254,17 +271,20 @@ static void mulaiServis(int car, Jenis j) {
     }
     servis = { true, ya(call<GET_IS_VEHICLE_ENGINE_RUNNING>(car)), car, j, 0 };
     call<SET_VEHICLE_ENGINE_ON>(car, 0, 1, 1); // matikan, cegah menyala sendiri
+    mulaiAnimasi(car);
     notif("~y~Servis dimulai. Jangan pindahkan kendaraan.");
 }
 
 static void selesaiServis() {
     if (!ya(call<DOES_ENTITY_EXIST>(servis.car))) {
+        stopAnimasi(servis.car);
         servis.jalan = false;
         menu = false;
         notif("~r~Servis gagal: kendaraan tidak ditemukan");
         return;
     }
     perbaiki(servis.car, servis.jenis);
+    stopAnimasi(servis.car);
     lepasMesin();
     servis.jalan = false;
     menu = false;
@@ -278,10 +298,10 @@ static void selesaiServis() {
 
 // ================================================================ Touchscreen
 static bool layout() {
-    // Baris tombol di atas tengah, jauh dari kontrol mengemudi dan radar.
-    return touchButton(cfg::BTN_SERVIS, "SERVIS", 0.38f, 0.08f, 0.15f, 0.09f)
-        && touchButton(cfg::BTN_PILIH,  "PILIH",  0.50f, 0.08f, 0.15f, 0.09f)
-        && touchButton(cfg::BTN_TUTUP,  "TUTUP",  0.62f, 0.08f, 0.15f, 0.09f);
+    // Baris tombol di bawah tengah, jauh dari kontrol mengemudi dan radar.
+    return touchButton(cfg::BTN_SERVIS, "SERVIS", 0.38f, 0.92f, 0.11f, 0.09f)
+        && touchButton(cfg::BTN_PILIH,  "PILIH",  0.50f, 0.92f, 0.11f, 0.09f)
+        && touchButton(cfg::BTN_TUTUP,  "TUTUP",  0.62f, 0.92f, 0.11f, 0.09f);
 }
 D4_TOUCH(layout)
 
@@ -306,7 +326,7 @@ static int bacaTap() {
 
 // ================================================================ Tampilan
 static void gambarMenu(const Konteks& k) {
-    kotak(0.50f, 0.29f, 0.30f, 0.28f, 0, 0, 0, 175);
+    kotak(0.50f, 0.31f, 0.30f, 0.32f, 0, 0, 0, 175);
     teks(k.bengkel >= 0 ? BENGKEL[k.bengkel].nama : "Bengkel", 0.36f, 0.160f);
     for (int i = 0; i < JUMLAH_JENIS; ++i) {
         const float y = 0.210f + 0.040f * i;
@@ -327,7 +347,7 @@ static void gambarMenu(const Konteks& k) {
         teks("Jangan keluar atau gerakkan kendaraan", 0.36f, 0.435f);
     } else {
         teks("PILIH = ganti, SERVIS = kerjakan", 0.36f, 0.380f);
-        teks("Mesin harus mati dan kendaraan berhenti", 0.36f, 0.410f);
+        teks("Kendaraan harus berhenti", 0.36f, 0.410f);
     }
 }
 
@@ -404,4 +424,5 @@ D4_PLUGIN_V2(init, tick, 0,
     SET_BLIP_AS_SHORT_RANGE, DOES_BLIP_EXIST, BEGIN_TEXT_COMMAND_SET_BLIP_NAME, END_TEXT_COMMAND_SET_BLIP_NAME,
     ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME, BEGIN_TEXT_COMMAND_THEFEED_POST, END_TEXT_COMMAND_THEFEED_POST_TICKER,
     BEGIN_TEXT_COMMAND_DISPLAY_TEXT, END_TEXT_COMMAND_DISPLAY_TEXT, SET_TEXT_FONT, SET_TEXT_SCALE, SET_TEXT_COLOUR,
-    DRAW_RECT, IS_PAUSE_MENU_ACTIVE)
+    DRAW_RECT, IS_PAUSE_MENU_ACTIVE,
+    SET_VEHICLE_DOOR_OPEN, SET_VEHICLE_DOOR_SHUT, TASK_START_SCENARIO_IN_PLACE, CLEAR_PED_TASKS)
