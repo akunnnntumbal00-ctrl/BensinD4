@@ -169,7 +169,7 @@ static const char* pesanStatus(Status s) {
         case BUKAN_SOPIR: return "Kursi pengemudi harus kamu atau kosong";
         case KELAS_LAIN:  return "Kendaraan ini tidak bisa diservis";
         case BERGERAK:    return "Hentikan kendaraan dulu";
-        default:          return "D-pad kanan: servis";
+        default:          return "Tekan SERVIS";
     }
 }
 
@@ -410,10 +410,25 @@ static void selesaiServis() {
     }
 }
 
+// Tombol buatan sendiri (PERCOBAAN): baca posisi kursor/sentuhan dari game.
+static float kursorX=0,kursorY=0;
+static bool disentuh(float cx,float cy){
+    kursorX=real(uint32_t(call<GET_DISABLED_CONTROL_NORMAL>(0,239)));
+    kursorY=real(uint32_t(call<GET_DISABLED_CONTROL_NORMAL>(0,240)));
+    bool tekan=real(uint32_t(call<GET_DISABLED_CONTROL_NORMAL>(0,237)))>0.5f
+             ||real(uint32_t(call<GET_DISABLED_CONTROL_NORMAL>(0,24)))>0.5f;
+    return tekan&&kursorX>cx-.025f&&kursorX<cx+.025f&&kursorY>cy-.045f&&kursorY<cy+.045f;
+}
+static void gambarTombol(const char* s,float cx,float cy,bool aktif){
+    call<DRAW_RECT>(bits(cx),bits(cy),bits(.045f),bits(.07f),255,255,255,aktif?110:35,0);
+    teks(s,cx-.019f,cy-.012f);
+}
+
 // ================================================================ Tombol D-pad
 enum { TAP_SERVIS = 1, TAP_PILIH = 2, TAP_TUTUP = 4 };
 
 // Hanya dipanggil saat di bengkel: fungsi asli D-pad dimatikan supaya tidak bentrok.
+static bool barisDerek = false; // di mobil derek, tombol bengkel pindah ke kanan
 static int bacaTap() {
     static const int ASLI[] = { 19, 20, 27, 47, 48, 74, 85, 172, 173, 174, 175, 187, 189, 190 };
     for (int c : ASLI) call<DISABLE_CONTROL_ACTION>(0, c, 1);
@@ -421,6 +436,17 @@ static int bacaTap() {
     if (ya(call<IS_DISABLED_CONTROL_JUST_PRESSED>(0, 190))) tap |= TAP_SERVIS; // kanan
     if (ya(call<IS_DISABLED_CONTROL_JUST_PRESSED>(0, 187))) tap |= TAP_PILIH;  // bawah
     if (ya(call<IS_DISABLED_CONTROL_JUST_PRESSED>(0, 189))) tap |= TAP_TUTUP;  // kiri
+    const int car = int(call<GET_VEHICLE_PED_IS_IN>(ped(), 0));
+    barisDerek = car && (ya(call<IS_VEHICLE_MODEL>(car, 0xB12314E0u)) || ya(call<IS_VEHICLE_MODEL>(car, 0xE5A2D6C6u)));
+    const float x = barisDerek ? 0.64f : 0.30f, y = barisDerek ? 0.17f : 0.07f;
+    const char* const NAMA[3] = { "SERVIS", "PILIH", "TUTUP" };
+    static int tadi = 0; int kini = 0;
+    for (int i = 0; i < 3; ++i) {
+        const bool kena = disentuh(x + 0.05f * i, y);
+        if (kena) kini |= 1 << i;
+        gambarTombol(NAMA[i], x + 0.05f * i, y, kena);
+    }
+    tap |= kini & ~tadi; tadi = kini;
     return tap;
 }
 
@@ -446,8 +472,8 @@ static void gambarMenu(const Konteks& k) {
             kotak(0.36f + isi * 0.5f, 0.450f, isi, 0.014f, 230, 120, 20, 255);
         teks("Jangan keluar atau gerakkan kendaraan", 0.36f, 0.475f);
     } else {
-        teks("Bawah: ganti  Kanan: kerjakan", 0.36f, 0.420f);
-        teks("Kiri: tutup", 0.36f, 0.450f);
+        teks("PILIH = ganti, SERVIS = kerjakan", 0.36f, 0.420f);
+        teks("TUTUP = keluar", 0.36f, 0.450f);
     }
 }
 
@@ -518,6 +544,7 @@ static void tick(uint32_t now) {
 }
 
 D4_PLUGIN_V2(init, tick, 0,
+    GET_DISABLED_CONTROL_NORMAL, IS_VEHICLE_MODEL,
     REQUEST_MODEL, HAS_MODEL_LOADED, CREATE_PED, DELETE_PED, SET_MODEL_AS_NO_LONGER_NEEDED,
     SET_BLOCKING_OF_NON_TEMPORARY_EVENTS, TASK_GO_STRAIGHT_TO_COORD, GET_GROUND_Z_FOR_3D_COORD,
     GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS, GET_ENTITY_HEADING, SET_ENTITY_HEADING, SET_ENTITY_COORDS,
