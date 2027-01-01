@@ -83,30 +83,76 @@ static void bocor(int p,float dt){
         }
     }
 }
-// Petugas SPBU dan biaya bensin.
-static int petugas=0,mobilIsi=0; static float hutang=0;
-static void pelayan(bool perlu){
+// Petugas berjaga di SPBU, mendatangi mobil saat diisi.
+static int mobilIsi=0,petugas=0,pos=-1,fase=0; // fase: 0 jaga, 1 jalan, 2 menuang
+static float rumahX,rumahY,rumahZ,tujuanX,tujuanY,tujuanZ; static uint32_t mulaiJalan=0;
+static void koordinat(int e,float& x,float& y,float& z){
+    call<GET_ENTITY_COORDS>(e,1);
+    x=real(uint32_t(api->result[0]));y=real(uint32_t(api->result[1]));z=real(uint32_t(api->result[2]));
+}
+static void jalan(float x,float y,float z,float arah){
+    call<TASK_GO_STRAIGHT_TO_COORD>(petugas,bits(x),bits(y),bits(z),bits(1.0f),-1,bits(arah),bits(.2f));
+}
+static void hapusPetugas(){
+    if(petugas&&(call<DOES_ENTITY_EXIST>(petugas)&0xff))call<DELETE_PED>(uint64_t(uintptr_t(&petugas)));
+    petugas=0;pos=-1;fase=0;
+}
+static void jaga(int p){
     const uint32_t model=0x040EABE3u;
-    if(!perlu){
-        if(petugas){
-            if(call<DOES_ENTITY_EXIST>(petugas)&0xff)call<DELETE_PED>(uint64_t(uintptr_t(&petugas)));
-            petugas=0;
-        }
-        return;
+    float x,y,z; koordinat(p,x,y,z);
+    int dekat=-1,n=0;
+    for(const Spot& s:SPBU){float dx=x-s.x,dy=y-s.y; if(dx*dx+dy*dy<4900.0f){dekat=n;break;} ++n;}
+    if(petugas&&(dekat!=pos||!(call<DOES_ENTITY_EXIST>(petugas)&0xff)||(call<IS_ENTITY_DEAD>(petugas,0)&0xff))){
+        if(dekat!=pos)hapusPetugas(); else return; // mati: biarkan sampai kita pergi
     }
-    if(petugas&&(call<DOES_ENTITY_EXIST>(petugas)&0xff))return;
+    if(petugas||dekat<0)return;
     call<REQUEST_MODEL>(model); call<REQUEST_ANIM_DICT>(str("weapon@w_sp_jerrycan"));
-    if(!(call<HAS_MODEL_LOADED>(model)&0xff)||!(call<HAS_ANIM_DICT_LOADED>(str("weapon@w_sp_jerrycan"))&0xff))return;
-    // Berdiri di sisi kiri belakang mobil, menghadap mobil.
-    call<GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS>(mobilIsi,bits(-1.6f),bits(-1.4f),bits(0));
-    float x=real(uint32_t(api->result[0])),y=real(uint32_t(api->result[1])),z=real(uint32_t(api->result[2]));
-    float arah=real(uint32_t(call<GET_ENTITY_HEADING>(mobilIsi)))-90.0f;
-    petugas=int(call<CREATE_PED>(4,model,bits(x),bits(y),bits(z-0.9f),bits(arah),0,0));
+    if(!(call<HAS_MODEL_LOADED>(model)&0xff))return;
+    const Spot& s=SPBU[dekat];
+    rumahX=s.x+3.0f; rumahY=s.y+3.0f;
+    static float tanah=0; tanah=0;
+    if(!(call<GET_GROUND_Z_FOR_3D_COORD>(bits(rumahX),bits(rumahY),bits(s.z+2.0f),uint64_t(uintptr_t(&tanah)),0,0)&0xff))return;
+    rumahZ=tanah;
+    petugas=int(call<CREATE_PED>(4,model,bits(rumahX),bits(rumahY),bits(rumahZ),bits(0),0,0));
     if(!petugas)return;
+    pos=dekat;fase=0;
     call<SET_MODEL_AS_NO_LONGER_NEEDED>(model);
     call<SET_BLOCKING_OF_NON_TEMPORARY_EVENTS>(petugas,1);
-    call<GIVE_WEAPON_TO_PED>(petugas,0x34A67B97u,100,0,1); // jeriken
-    call<TASK_PLAY_ANIM>(petugas,str("weapon@w_sp_jerrycan"),str("fire"),bits(8),bits(-8),-1,1,bits(0),0,0,0);
+}
+static bool hidupPetugas(){
+    return petugas&&(call<DOES_ENTITY_EXIST>(petugas)&0xff)&&!(call<IS_ENTITY_DEAD>(petugas,0)&0xff);
+}
+static void pulang(){
+    if(fase&&hidupPetugas()){
+        call<CLEAR_PED_TASKS>(petugas);
+        call<REMOVE_ALL_PED_WEAPONS>(petugas,1);
+        jalan(rumahX,rumahY,rumahZ,0);
+    }
+    fase=0;
+}
+// true kalau petugas sudah sampai dan sedang menuang.
+static bool layani(int car,uint32_t now){
+    if(!hidupPetugas())return false;
+    float arah=real(uint32_t(call<GET_ENTITY_HEADING>(car)))-90.0f;
+    if(fase==0){
+        call<GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS>(car,bits(-1.6f),bits(-1.4f),bits(0));
+        tujuanX=real(uint32_t(api->result[0]));tujuanY=real(uint32_t(api->result[1]));tujuanZ=real(uint32_t(api->result[2]));
+        jalan(tujuanX,tujuanY,tujuanZ,arah);
+        fase=1;mulaiJalan=now;
+    }
+    if(fase==1){
+        float x,y,z; koordinat(petugas,x,y,z);
+        float dx=x-tujuanX,dy=y-tujuanY;
+        bool sampai=dx*dx+dy*dy<0.8f;
+        if(!sampai&&now-mulaiJalan<10000)return false;
+        if(!(call<HAS_ANIM_DICT_LOADED>(str("weapon@w_sp_jerrycan"))&0xff)){call<REQUEST_ANIM_DICT>(str("weapon@w_sp_jerrycan"));return false;}
+        if(!sampai)call<SET_ENTITY_COORDS>(petugas,bits(tujuanX),bits(tujuanY),bits(tujuanZ-1.0f),0,0,0,0); // tersangkut
+        call<SET_ENTITY_HEADING>(petugas,bits(arah));
+        call<GIVE_WEAPON_TO_PED>(petugas,0x34A67B97u,100,0,1); // jeriken
+        call<TASK_PLAY_ANIM>(petugas,str("weapon@w_sp_jerrycan"),str("fire"),bits(8),bits(-8),-1,1,bits(0),0,0,0);
+        fase=2;
+    }
+    return true;
 }
 // Uang tokoh utama; 0 kalau modelnya bukan Michael/Franklin/Trevor.
 static uint32_t statUang(int p){
@@ -127,8 +173,9 @@ static void tick(uint32_t now){
         }
         blipDibuat=true;
     }
-    pelayan(isi&&mobilIsi);
+    if(!isi)pulang();
     int p=ped(); if(!p){isi=false;return;}
+    jaga(p);
     bocor(p,dt);
     int car=int(call<GET_VEHICLE_PED_IS_IN>(p,0));
     if(!car||int(call<GET_PED_IN_VEHICLE_SEAT>(car,-1,0))!=p){isi=false;return;}
@@ -144,21 +191,22 @@ static void tick(uint32_t now){
     bool spbu=dekatSpbu(car);
     static int biaya=0; static bool kurang=false;
     if(isi&&spbu&&laju<1.0f){
-        if(mobilIsi!=car){mobilIsi=car;biaya=0;hutang=0;}
+        if(mobilIsi!=car){mobilIsi=car;biaya=0;}
         kurang=false;
         bool kosong=f<=0;
-        // Isi di SPBU sekaligus menambal kebocoran.
-        if(Kena* k=cari(car)){*k={0,0};call<SET_VEHICLE_UNDRIVEABLE>(car,0);}
-        float tambah=8.0f*dt; if(f+tambah>100)tambah=100-f;
-        uint32_t st=statUang(p); // $2 per 1%, tangki penuh $200
-        if(st){
-            static int uang=0; uang=0;
-            call<STAT_GET_INT>(st,uint64_t(uintptr_t(&uang)),-1);
-            hutang+=tambah*2.0f;
-            int bayar=int(hutang);
-            if(bayar>uang){tambah=0;hutang=0;isi=false;kurang=true;}
-            else if(bayar>0){call<STAT_SET_INT>(st,uang-bayar,1);hutang-=bayar;biaya+=bayar;}
+        float tambah=0;
+        int sebelum=fase;
+        if(layani(car,now)){
+            tambah=8.0f*dt; if(f+tambah>100)tambah=100-f;
+            uint32_t st=statUang(p);
+            if(sebelum!=2&&st){ // bayar $5 sekali, saat mulai menuang
+                static int uang=0; uang=0;
+                call<STAT_GET_INT>(st,uint64_t(uintptr_t(&uang)),-1);
+                if(uang<5){tambah=0;isi=false;kurang=true;}
+                else{call<STAT_SET_INT>(st,uang-5,1);biaya=5;}
+            }
         }
+        if(tambah>0)if(Kena* k=cari(car)){*k={0,0};call<SET_VEHICLE_UNDRIVEABLE>(car,0);}
         f+=tambah; if(f>=100){f=100;isi=false;}
         if(kosong&&f>0)call<SET_VEHICLE_ENGINE_ON>(car,1,1,0);
     }else{
@@ -195,13 +243,14 @@ static void tick(uint32_t now){
     teks("BENSIN",.621f,.758f);
     Kena* k=cari(car);
     if(k&&k->kali>=2&&!isi){if((now/300)%2)teks("Tangki bocor!",.621f,.807f);}
-    else if(isi){static char t[40]; snprintf(t,sizeof t,"Mengisi... -$%d",biaya); teks(t,.621f,.807f);}
+    else if(isi){if(fase==2){static char t[40]; snprintf(t,sizeof t,"Mengisi... -$%d",biaya); teks(t,.621f,.807f);}else teks("Menunggu petugas...",.621f,.807f);}
     else if(kurang&&spbu)teks("Uang tidak cukup!",.621f,.807f);
     else if(spbu)teks("SPBU: berhenti lalu tekan RB",.621f,.807f);
     else if(f<=0)teks("Bensin habis!",.621f,.807f);
     else if(f<15)teks("Bensin hampir habis",.621f,.807f);
 }
-D4_PLUGIN_V2(init,tick,0,REQUEST_MODEL,HAS_MODEL_LOADED,REQUEST_ANIM_DICT,HAS_ANIM_DICT_LOADED,CREATE_PED,DELETE_PED,
+D4_PLUGIN_V2(init,tick,0,TASK_GO_STRAIGHT_TO_COORD,IS_ENTITY_DEAD,GET_GROUND_Z_FOR_3D_COORD,CLEAR_PED_TASKS,
+    REMOVE_ALL_PED_WEAPONS,SET_ENTITY_COORDS,SET_ENTITY_HEADING,REQUEST_MODEL,HAS_MODEL_LOADED,REQUEST_ANIM_DICT,HAS_ANIM_DICT_LOADED,CREATE_PED,DELETE_PED,
     SET_MODEL_AS_NO_LONGER_NEEDED,SET_BLOCKING_OF_NON_TEMPORARY_EVENTS,GIVE_WEAPON_TO_PED,TASK_PLAY_ANIM,
     GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS,GET_ENTITY_HEADING,GET_ENTITY_MODEL,STAT_GET_INT,STAT_SET_INT,PLAYER_ID,GET_SELECTED_PED_WEAPON,GET_ENTITY_PLAYER_IS_FREE_AIMING_AT,
     IS_ENTITY_A_PED,IS_ENTITY_A_VEHICLE,IS_PED_SHOOTING,DOES_ENTITY_EXIST,SET_VEHICLE_UNDRIVEABLE,PLAYER_PED_ID,IS_DISABLED_CONTROL_JUST_PRESSED,GET_VEHICLE_PED_IS_IN,GET_PED_IN_VEHICLE_SEAT,GET_VEHICLE_CLASS,
