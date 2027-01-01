@@ -1,8 +1,7 @@
 // TowingD4 - derek kendaraan, GTA 5 Android. D4 Plugin V2 | ARM64 | engine 1.61.1 / 1.73.
-// Jalan kaki : tombol DEREK = panggil truk derek
-// Di truk    : tombol KAIT   = kaitkan / lepas kendaraan di belakang
+// Tombol NAIK / TURUN (tahan), KAIT, LEPAS. Bekerja saat menyetir truk derek.
 #include "d4.hpp"
-#include "d4_touch.hpp"
+#include <stdio.h>
 using namespace d4;
 
 static constexpr uint32_t joaat(const char* s) {
@@ -40,32 +39,43 @@ static void teks(const char* s) {
     call<END_TEXT_COMMAND_DISPLAY_TEXT>(bits(0.37f), bits(0.158f));
 }
 
-// Tombol layar sendiri, jadi tidak bentrok dengan D-pad yang dipakai repair.
-static bool layout() {
-    return touchButton(1, "DEREK", .72f, .22f, .15f, .09f)
-        && touchButton(2, "KAIT", .83f, .22f, .15f, .09f);
+// Tombol putih digambar sendiri. Posisi sentuhan dibaca dari kursor game (PERCOBAAN).
+static bool tahanNaik = false, tahanTurun = false;
+static float jariX = 0.0f, jariY = 0.0f;
+static float kontrol(int c) { return real(uint32_t(call<GET_DISABLED_CONTROL_NORMAL>(0, c))); }
+static void kotak(float x, float y, float w, float h, int a) {
+    call<DRAW_RECT>(bits(x), bits(y), bits(w), bits(h), 255, 255, 255, a, 0);
 }
-D4_TOUCH(layout)
 
-// Aksi jalan saat jari dilepas di atas tombol. Hasil: bit 1 = DEREK, bit 2 = KAIT.
+// NAIK/TURUN dibaca saat ditahan. Hasil: bit 1 = KAIT, bit 2 = LEPAS (saat jari diangkat).
 static int bacaTombol() {
-    static bool tahan[2] = {};
-    int tap = 0;
-    TouchEvent e{};
-    for (int i = 0; i < 64 && pollTouch(e); ++i) {
-        if (e.action == TouchCancelAll) { tahan[0] = tahan[1] = false; continue; }
-        if (e.id < 1 || e.id > 2) continue;
-        bool& t = tahan[e.id - 1];
-        if (e.action == TouchDown) t = true;
-        else if (e.action == TouchCancel) t = false;
-        else if (e.action == TouchUp && t) { t = false; tap |= 1 << (e.id - 1); }
+    static const char* const NAMA[4] = { "NAIK", "TURUN", "KAIT", "LEPAS" };
+    static int lalu = -1;
+    jariX = kontrol(239); jariY = kontrol(240);
+    const bool sentuh = kontrol(237) > 0.5f || kontrol(24) > 0.5f;
+    int kena = -1;
+    for (int i = 0; i < 4; ++i) {
+        const float x = 0.680f + 0.065f * i, y = 0.21f, w = 0.052f, h = 0.085f;
+        if (sentuh && jariX > x - w / 2 && jariX < x + w / 2 && jariY > y - h / 2 && jariY < y + h / 2) kena = i;
+        const int a = kena == i ? 255 : 190;
+        kotak(x, y - h / 2, w, 0.008f, a);     // bingkai tebal, tengah tembus pandang
+        kotak(x, y + h / 2, w, 0.008f, a);
+        kotak(x - w / 2, y, 0.004f, h, a);
+        kotak(x + w / 2, y, 0.004f, h, a);
+        call<SET_TEXT_FONT>(0);
+        call<SET_TEXT_SCALE>(bits(0.0f), bits(0.30f));
+        call<SET_TEXT_COLOUR>(255, 255, 255, 255);
+        call<BEGIN_TEXT_COMMAND_DISPLAY_TEXT>(ptr("STRING"));
+        call<ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME>(ptr(NAMA[i]));
+        call<END_TEXT_COMMAND_DISPLAY_TEXT>(bits(x - 0.018f), bits(y - 0.012f));
     }
+    tahanNaik = kena == 0; tahanTurun = kena == 1;
+    const int tap = (!sentuh && lalu >= 2) ? 1 << (lalu - 2) : 0;
+    lalu = kena;
     return tap;
 }
 
-static int trukTerkait = 0, muatan = 0, trukPanggilan = 0;
-static bool memanggil = false;
-static uint32_t mulaiPanggil = 0;
+static int trukTerkait = 0, muatan = 0;
 
 static bool trukDerek(int v) {
     return ya(call<IS_VEHICLE_MODEL>(v, DEREK)) || ya(call<IS_VEHICLE_MODEL>(v, DEREK2));
@@ -84,13 +94,15 @@ static int cariBelakang(int truk) {
     return 0;
 }
 
-static void kaitLepas(int truk) {
-    if (muatan) {
+static void kaitLepas(int truk, bool lepas) {
+    if (lepas) {
+        if (!muatan) return;
         call<DETACH_VEHICLE_FROM_TOW_TRUCK>(trukTerkait, muatan);
         muatan = 0;
         notif("~y~Kendaraan dilepas");
         return;
     }
+    if (muatan) return;
     if (real(uint32_t(call<GET_ENTITY_SPEED>(truk))) > 1.0f) { notif("~r~Hentikan truk dulu"); return; }
     const int c = cariBelakang(truk);
     if (!c) { notif("~r~Tidak ada kendaraan kosong di belakang"); return; }
@@ -101,63 +113,62 @@ static void kaitLepas(int truk) {
     } else notif("~r~Gagal, mundur sedikit lagi");
 }
 
-// Model dimuat beberapa tick; truk lama dipakai ulang supaya tidak menumpuk.
-static void munculkanTruk(int p, uint32_t now) {
-    call<REQUEST_MODEL>(DEREK);
-    if (!ya(call<HAS_MODEL_LOADED>(DEREK))) {
-        if (now - mulaiPanggil > 8000) { memanggil = false; notif("~r~Truk derek gagal dimuat"); }
-        return;
-    }
-    memanggil = false;
-    const Vec v = offset(p, 6.0f);
-    if (ada(trukPanggilan) && !ya(call<IS_ENTITY_DEAD>(trukPanggilan, 0))) {
-        call<SET_ENTITY_COORDS>(trukPanggilan, bits(v.x), bits(v.y), bits(v.z), 0, 0, 0, 0);
-    } else {
-        const float h = real(uint32_t(call<GET_ENTITY_HEADING>(p)));
-        trukPanggilan = int(call<CREATE_VEHICLE>(DEREK, bits(v.x), bits(v.y), bits(v.z), bits(h), 0, 0));
-    }
-    if (trukPanggilan) {
-        call<SET_VEHICLE_ON_GROUND_PROPERLY>(trukPanggilan);
-        notif("~g~Truk derek datang");
-    }
-    call<SET_MODEL_AS_NO_LONGER_NEEDED>(DEREK);
+static bool init() { return (engine == 1611 || engine == 1730) && api->result; }
+
+// Lengan derek diatur tombol NAIK / TURUN, tanpa analog.
+static void aturLengan(int truk, float detik) {
+    static float posisi = 0.5f;
+    static int trukLama = 0;
+    if (truk != trukLama) { trukLama = truk; posisi = 0.5f; }
+    if (tahanNaik == tahanTurun) return;
+    posisi += (tahanNaik ? 0.5f : -0.5f) * detik;
+    if (posisi > 1.0f) posisi = 1.0f;
+    if (posisi < 0.0f) posisi = 0.0f;
+    call<SET_VEHICLE_TOW_TRUCK_ARM_POSITION>(truk, bits(posisi));
 }
 
-static bool init() { return touchApi && (engine == 1611 || engine == 1730) && api->result; }
-
 static void tick(uint32_t now) {
-    const int tap = bacaTombol(); // selalu dibaca supaya antrean tidak menumpuk
+    static uint32_t lalu = 0;
+    float detik = lalu ? (now - lalu) / 1000.0f : 0.0f;
+    lalu = now;
+    if (detik > 0.1f) detik = 0.1f;
     if (ya(call<IS_PAUSE_MENU_ACTIVE>())) return;
     const int p = ped();
-    if (!p || ya(call<IS_ENTITY_DEAD>(p, 0))) { memanggil = false; return; }
+    if (!p || ya(call<IS_ENTITY_DEAD>(p, 0))) return;
 
     // Muatan hilang atau sudah terlepas sendiri.
     if (muatan && (!ada(muatan) || !ada(trukTerkait) ||
                    !ya(call<IS_VEHICLE_ATTACHED_TO_TOW_TRUCK>(trukTerkait, muatan)))) muatan = 0;
 
     const int car = int(call<GET_VEHICLE_PED_IS_IN>(p, 0));
-    if (!car) {
-        if ((tap & 1) && !memanggil) {
-            if (muatan) notif("~r~Lepas muatan dulu");
-            else { memanggil = true; mulaiPanggil = now; }
-        }
-        if (memanggil) munculkanTruk(p, now);
-        return;
-    }
-    memanggil = false;
+    if (!car) return;
     if (int(call<GET_PED_IN_VEHICLE_SEAT>(car, -1, 0)) != p || !trukDerek(car)) return;
+    const int tap = bacaTombol(); // tombol hanya muncul di truk derek
+    aturLengan(car, detik);
+    // Kendaraan yang tersangkut sendiri di kail juga dikenali.
+    const int diKail = int(call<GET_ENTITY_ATTACHED_TO_TOW_TRUCK>(car));
+    if (diKail) {
+        muatan = diKail; trukTerkait = car;
+        call<DISABLE_CONTROL_ACTION>(0, 74, 1); // tombol lampu tidak melepas muatan
+    }
     if (muatan && car != trukTerkait) return;
-    teks(muatan ? "Tombol KAIT: lepas" : "Tombol KAIT: kaitkan");
-    if (tap & 2) kaitLepas(car);
+    // Angka bantu kalau tombol tidak bereaksi.
+    static char info[32];
+    snprintf(info, sizeof info, "sentuh %.2f %.2f", double(jariX), double(jariY));
+    teks(info);
+    if (tap & 1) kaitLepas(car, false);
+    else if (tap & 2) kaitLepas(car, true);
 }
 
 D4_PLUGIN_V2(init, tick, 0,
+    GET_DISABLED_CONTROL_NORMAL, DRAW_RECT,
     PLAYER_PED_ID, IS_PAUSE_MENU_ACTIVE, IS_ENTITY_DEAD, DOES_ENTITY_EXIST, GET_VEHICLE_PED_IS_IN,
-    GET_PED_IN_VEHICLE_SEAT, GET_VEHICLE_CLASS, GET_ENTITY_SPEED, GET_ENTITY_HEADING,
+    GET_PED_IN_VEHICLE_SEAT, GET_VEHICLE_CLASS, GET_ENTITY_SPEED, 
     GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS, GET_CLOSEST_VEHICLE, IS_VEHICLE_MODEL,
     ATTACH_VEHICLE_TO_TOW_TRUCK, DETACH_VEHICLE_FROM_TOW_TRUCK, IS_VEHICLE_ATTACHED_TO_TOW_TRUCK,
-    REQUEST_MODEL, HAS_MODEL_LOADED, CREATE_VEHICLE, SET_ENTITY_COORDS, SET_VEHICLE_ON_GROUND_PROPERLY,
-    SET_MODEL_AS_NO_LONGER_NEEDED,
+    
+    
     BEGIN_TEXT_COMMAND_THEFEED_POST, END_TEXT_COMMAND_THEFEED_POST_TICKER,
     ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME, SET_TEXT_FONT, SET_TEXT_SCALE, SET_TEXT_COLOUR,
-    BEGIN_TEXT_COMMAND_DISPLAY_TEXT, END_TEXT_COMMAND_DISPLAY_TEXT)
+    BEGIN_TEXT_COMMAND_DISPLAY_TEXT, END_TEXT_COMMAND_DISPLAY_TEXT,
+    SET_VEHICLE_TOW_TRUCK_ARM_POSITION, GET_ENTITY_ATTACHED_TO_TOW_TRUCK, DISABLE_CONTROL_ACTION)
