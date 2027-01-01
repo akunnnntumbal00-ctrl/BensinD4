@@ -1,4 +1,5 @@
 #include "d4.hpp"
+#include <stdio.h>
 using namespace d4;
 
 struct Spot{float x,y,z;};
@@ -16,8 +17,12 @@ struct Rec{int car;float fuel;};
 static Rec rec[32]; static int nextRec=0;
 static bool isi=false,blipDibuat=false;
 static uint32_t lalu=0;
-static bool rbLalu=false;
-static int mogok=0; // mobil yang mati karena bensin habis
+
+// EMP Launcher: kena 2x, tangki bocor.
+static const uint32_t EMP=0xDB26713Au;
+struct Kena{int car;int kali;};
+static Kena kena[16]; static int nextKena=0;
+static int bidik=0;
 
 static uint64_t str(const char* s){return uint64_t(uintptr_t(s));}
 static float& tangki(int car){
@@ -34,32 +39,8 @@ static bool dekatSpbu(int car){
     }
     return false;
 }
-// Animasi menuang bensin, dipakai kalau pemain mengisi dari luar mobil.
-static const char* const ANIM_DICT="timetable@gardener@filling_can";
-static const char* const ANIM_NAMA="gar_ig_5_filling_can";
-static bool animJalan=false;
-static void mulaiAnim(int p){
-    if(animJalan)return;
-    call<REQUEST_ANIM_DICT>(str(ANIM_DICT));
-    if(!(call<HAS_ANIM_DICT_LOADED>(str(ANIM_DICT))&0xff))return; // coba lagi tick berikutnya
-    call<TASK_PLAY_ANIM>(p,str(ANIM_DICT),str(ANIM_NAMA),bits(4.0f),bits(-4.0f),-1,1,bits(0),0,0,0);
-    animJalan=true;
-}
-static void stopAnim(){
-    if(!animJalan)return;
-    int p=ped(); if(p)call<STOP_ANIM_TASK>(p,str(ANIM_DICT),str(ANIM_NAMA),bits(3.0f));
-    animJalan=false;
-}
-static bool dekatMobil(int p,int car){
-    if(!api->result)return false;
-    call<GET_ENTITY_COORDS>(p,1);
-    float x=real(uint32_t(api->result[0])),y=real(uint32_t(api->result[1])),z=real(uint32_t(api->result[2]));
-    call<GET_ENTITY_COORDS>(car,1);
-    float dx=x-real(uint32_t(api->result[0])),dy=y-real(uint32_t(api->result[1])),dz=z-real(uint32_t(api->result[2]));
-    return dx*dx+dy*dy+dz*dz<25.0f;
-}
 static void teks(const char* s,float x,float y){
-    call<SET_TEXT_FONT>(0); call<SET_TEXT_SCALE>(bits(0),bits(.30f));
+    call<SET_TEXT_FONT>(0); call<SET_TEXT_SCALE>(bits(0),bits(.28f));
     call<SET_TEXT_COLOUR>(255,255,255,255);
     call<BEGIN_TEXT_COMMAND_DISPLAY_TEXT>(str("STRING"));
     call<ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME>(str(s));
@@ -68,7 +49,74 @@ static void teks(const char* s,float x,float y){
 static void kotak(float x,float y,float w,float h,int r,int g,int b){
     call<DRAW_RECT>(bits(x),bits(y),bits(w),bits(h),r,g,b,220,0);
 }
-static bool init(){return engine==1611||engine==1730;}
+static Kena* cari(int car){
+    for(auto& k:kena) if(k.car==car) return &k;
+    return nullptr;
+}
+static void bocor(int p,float dt){
+    int pl=int(call<PLAYER_ID>());
+    if(uint32_t(call<GET_SELECTED_PED_WEAPON>(p))==EMP){
+        static int sasaran=0; sasaran=0;
+        if(call<GET_ENTITY_PLAYER_IS_FREE_AIMING_AT>(pl,uint64_t(uintptr_t(&sasaran)))&0xff){
+            if(call<IS_ENTITY_A_PED>(sasaran)&0xff)sasaran=int(call<GET_VEHICLE_PED_IS_IN>(sasaran,0));
+            if(sasaran&&(call<IS_ENTITY_A_VEHICLE>(sasaran)&0xff))bidik=sasaran;
+        }
+        static bool tadi=false;
+        bool tembak=call<IS_PED_SHOOTING>(p)&0xff;
+        if(tembak&&!tadi&&bidik){
+            Kena* k=cari(bidik);
+            if(!k){k=&kena[nextKena++%16];*k={bidik,0};}
+            k->kali++;
+        }
+        tadi=tembak;
+    }else bidik=0;
+
+    for(auto& k:kena){
+        if(!k.car||k.kali<2)continue;
+        if(!(call<DOES_ENTITY_EXIST>(k.car)&0xff)){k={0,0};continue;}
+        float& f=tangki(k.car);
+        f-=3.0f*dt; // penuh habis kira-kira 33 detik
+        if(f<=0){
+            f=0;
+            call<SET_VEHICLE_ENGINE_ON>(k.car,0,1,1);
+            call<SET_VEHICLE_UNDRIVEABLE>(k.car,1);
+        }
+    }
+}
+// Petugas SPBU dan biaya bensin.
+static int petugas=0,mobilIsi=0; static float hutang=0;
+static void pelayan(bool perlu){
+    const uint32_t model=0x040EABE3u;
+    if(!perlu){
+        if(petugas){
+            if(call<DOES_ENTITY_EXIST>(petugas)&0xff)call<DELETE_PED>(uint64_t(uintptr_t(&petugas)));
+            petugas=0;
+        }
+        return;
+    }
+    if(petugas&&(call<DOES_ENTITY_EXIST>(petugas)&0xff))return;
+    call<REQUEST_MODEL>(model); call<REQUEST_ANIM_DICT>(str("weapon@w_sp_jerrycan"));
+    if(!(call<HAS_MODEL_LOADED>(model)&0xff)||!(call<HAS_ANIM_DICT_LOADED>(str("weapon@w_sp_jerrycan"))&0xff))return;
+    // Berdiri di sisi kiri belakang mobil, menghadap mobil.
+    call<GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS>(mobilIsi,bits(-1.6f),bits(-1.4f),bits(0));
+    float x=real(uint32_t(api->result[0])),y=real(uint32_t(api->result[1])),z=real(uint32_t(api->result[2]));
+    float arah=real(uint32_t(call<GET_ENTITY_HEADING>(mobilIsi)))-90.0f;
+    petugas=int(call<CREATE_PED>(4,model,bits(x),bits(y),bits(z-0.9f),bits(arah),0,0));
+    if(!petugas)return;
+    call<SET_MODEL_AS_NO_LONGER_NEEDED>(model);
+    call<SET_BLOCKING_OF_NON_TEMPORARY_EVENTS>(petugas,1);
+    call<GIVE_WEAPON_TO_PED>(petugas,0x34A67B97u,100,0,1); // jeriken
+    call<TASK_PLAY_ANIM>(petugas,str("weapon@w_sp_jerrycan"),str("fire"),bits(8),bits(-8),-1,1,bits(0),0,0,0);
+}
+// Uang tokoh utama; 0 kalau modelnya bukan Michael/Franklin/Trevor.
+static uint32_t statUang(int p){
+    uint32_t m=uint32_t(call<GET_ENTITY_MODEL>(p));
+    if(m==0x0D7114C9u)return 0x0324C31Du;
+    if(m==0x9B22DBAFu)return 0x44BD6982u;
+    if(m==0x9B810FA2u)return 0x8D75047Du;
+    return 0;
+}
+static bool init(){return (engine==1611||engine==1730);}
 static void tick(uint32_t now){
     float dt=lalu?(now-lalu)/1000.0f:0; lalu=now;
     if(dt>0.25f)dt=0.25f;
@@ -79,63 +127,84 @@ static void tick(uint32_t now){
         }
         blipDibuat=true;
     }
-    int p=ped(); if(!p){isi=false;animJalan=false;return;}
+    pelayan(isi&&mobilIsi);
+    int p=ped(); if(!p){isi=false;return;}
+    bocor(p,dt);
     int car=int(call<GET_VEHICLE_PED_IS_IN>(p,0));
-    bool luar=!car;
-    if(luar){
-        car=int(call<GET_VEHICLE_PED_IS_IN>(p,1)); // mobil terakhir
-        if(!car||!(call<DOES_ENTITY_EXIST>(car)&0xff)||!dekatMobil(p,car)
-           ||int(call<GET_PED_IN_VEHICLE_SEAT>(car,-1,0))!=0){isi=false;stopAnim();return;}
-    }else if(int(call<GET_PED_IN_VEHICLE_SEAT>(car,-1,0))!=p){isi=false;stopAnim();return;}
+    if(!car||int(call<GET_PED_IN_VEHICLE_SEAT>(car,-1,0))!=p){isi=false;return;}
     int kelas=int(call<GET_VEHICLE_CLASS>(car));
-    if(kelas==13||kelas==14||kelas==15||kelas==16||kelas==21){isi=false;stopAnim();return;}
+    if(kelas==13||kelas==14||kelas==15||kelas==16||kelas==21){isi=false;return;}
+
+    // RB (rem tangan / frontend RB) = mulai/berhenti isi.
+    if(call<IS_DISABLED_CONTROL_JUST_PRESSED>(0,76)&0xff || call<IS_DISABLED_CONTROL_JUST_PRESSED>(0,206)&0xff)isi=!isi;
 
     float& f=tangki(car);
     float laju=real(uint32_t(call<GET_ENTITY_SPEED>(car)));
     bool hidup=call<GET_IS_VEHICLE_ENGINE_RUNNING>(car)&0xff;
     bool spbu=dekatSpbu(car);
-    // Tombol RB (kontrol 206). Sekali tekan mulai, tekan lagi berhenti.
-    bool rb=(call<IS_CONTROL_PRESSED>(0,206)&0xff)||(call<IS_DISABLED_CONTROL_PRESSED>(0,206)&0xff);
-    if(rb&&!rbLalu)isi=!isi;
-    rbLalu=rb;
+    static int biaya=0; static bool kurang=false;
     if(isi&&spbu&&laju<1.0f){
-        f+=8.0f*dt; if(f>=100){f=100;isi=false;}
+        if(mobilIsi!=car){mobilIsi=car;biaya=0;hutang=0;}
+        kurang=false;
+        bool kosong=f<=0;
+        // Isi di SPBU sekaligus menambal kebocoran.
+        if(Kena* k=cari(car)){*k={0,0};call<SET_VEHICLE_UNDRIVEABLE>(car,0);}
+        float tambah=8.0f*dt; if(f+tambah>100)tambah=100-f;
+        uint32_t st=statUang(p); // $2 per 1%, tangki penuh $200
+        if(st){
+            static int uang=0; uang=0;
+            call<STAT_GET_INT>(st,uint64_t(uintptr_t(&uang)),-1);
+            hutang+=tambah*2.0f;
+            int bayar=int(hutang);
+            if(bayar>uang){tambah=0;hutang=0;isi=false;kurang=true;}
+            else if(bayar>0){call<STAT_SET_INT>(st,uang-bayar,1);hutang-=bayar;biaya+=bayar;}
+        }
+        f+=tambah; if(f>=100){f=100;isi=false;}
+        if(kosong&&f>0)call<SET_VEHICLE_ENGINE_ON>(car,1,1,0);
     }else{
-        isi=false;
-        // Penuh habis kira-kira 10 menit ngebut, 30 menit diam.
-        if(hidup)f-=(0.055f+0.004f*laju)*dt;
+        isi=false; mobilIsi=0;
+        if(!spbu)kurang=false;
+        // Penuh habis kira-kira 5 menit ngebut, 15 menit diam.
+        if(hidup)f-=(0.11f+0.008f*laju)*dt;
     }
-    if(f<=0){f=0;mogok=car;call<SET_VEHICLE_ENGINE_ON>(car,0,1,1);}
-    else if(mogok==car){
-        // Ulangi perintah nyala sampai mesin benar-benar hidup.
-        if(hidup)mogok=0; else call<SET_VEHICLE_ENGINE_ON>(car,1,1,0);
-    }
+    if(f<=0){f=0;call<SET_VEHICLE_ENGINE_ON>(car,0,1,1);}
 
-    if(isi&&luar)mulaiAnim(p); else stopAnim();
-
-    // HUD di bawah speedometer: ikon pom, tulisan BENSIN, 10 segmen.
-    // Ikon pom: badan, kaca, alas, selang.
-    kotak(.6475f,.755f,.0075f,.030f,255,255,255);
-    kotak(.6475f,.748f,.0048f,.009f,30,30,30);
-    kotak(.6475f,.771f,.0100f,.004f,255,255,255);
-    kotak(.6540f,.757f,.0018f,.020f,255,255,255);
-    kotak(.6527f,.745f,.0030f,.004f,255,255,255);
-    teks("BENSIN",.660f,.743f);
-    int nyala=int(f/10.0f+0.999f); if(nyala>10)nyala=10;
-    for(int i=0;i<10;++i){
-        float x=.7115f+i*.0082f;
-        if(i>=nyala)kotak(x,.755f,.0064f,.016f,75,75,75);
-        else if(f<15)kotak(x,.755f,.0064f,.016f,220,50,50);
-        else kotak(x,.755f,.0064f,.016f,245,245,245);
+    // Ikon pompa bensin (dari kotak putih).
+    kotak(.6045f,.771f,.0070f,.030f,255,255,255);
+    kotak(.6045f,.764f,.0048f,.008f,30,30,30);
+    kotak(.6045f,.787f,.0100f,.003f,255,255,255);
+    kotak(.6100f,.773f,.0018f,.018f,255,255,255);
+    // Bar 9 segmen beranimasi.
+    static int carLama=0; static float tampil=0;
+    if(car!=carLama){carLama=car;tampil=0;} // naik mobil: bar terisi dari kosong
+    float maju=dt*5.0f; if(maju>1)maju=1;
+    tampil+=(f-tampil)*maju;
+    Kena* kb=cari(car);
+    bool lagiBocor=kb&&kb->kali>=2&&!isi&&f>0;
+    int nyala=int(tampil*9.0f/100.0f+0.999f);
+    bool kedip=(now/300)%2;
+    for(int i=0;i<9;++i){
+        float x=.6647f+i*.0091f;
+        int cr=235,cg=235,cb=235;
+        if(f<20){cr=220;cg=50;cb=50; if(kedip){cr=110;cg=30;cb=30;}}
+        if(isi&&i==int((now/90)%9)){cr=60;cg=220;cb=90;}             // hijau jalan ke kanan
+        else if(lagiBocor&&i==8-int((now/70)%9)){cr=255;cg=140;cb=0;} // oranye jalan ke kiri
+        else if(i>=nyala){cr=70;cg=70;cb=70;}
+        kotak(x,.7705f,.0077f,.0143f,cr,cg,cb);
     }
-    if(isi)teks("Mengisi...",.645f,.785f);
-    else if(spbu)teks("SPBU: berhenti lalu tekan RB",.645f,.785f);
-    else if(f<=0)teks("Bensin habis!",.645f,.785f);
-    else if(f<15)teks("Bensin hampir habis",.645f,.785f);
+    teks("BENSIN",.621f,.758f);
+    Kena* k=cari(car);
+    if(k&&k->kali>=2&&!isi){if((now/300)%2)teks("Tangki bocor!",.621f,.807f);}
+    else if(isi){static char t[40]; snprintf(t,sizeof t,"Mengisi... -$%d",biaya); teks(t,.621f,.807f);}
+    else if(kurang&&spbu)teks("Uang tidak cukup!",.621f,.807f);
+    else if(spbu)teks("SPBU: berhenti lalu tekan RB",.621f,.807f);
+    else if(f<=0)teks("Bensin habis!",.621f,.807f);
+    else if(f<15)teks("Bensin hampir habis",.621f,.807f);
 }
-D4_PLUGIN_V2(init,tick,0,PLAYER_PED_ID,GET_VEHICLE_PED_IS_IN,GET_PED_IN_VEHICLE_SEAT,GET_VEHICLE_CLASS,
+D4_PLUGIN_V2(init,tick,0,REQUEST_MODEL,HAS_MODEL_LOADED,REQUEST_ANIM_DICT,HAS_ANIM_DICT_LOADED,CREATE_PED,DELETE_PED,
+    SET_MODEL_AS_NO_LONGER_NEEDED,SET_BLOCKING_OF_NON_TEMPORARY_EVENTS,GIVE_WEAPON_TO_PED,TASK_PLAY_ANIM,
+    GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS,GET_ENTITY_HEADING,GET_ENTITY_MODEL,STAT_GET_INT,STAT_SET_INT,PLAYER_ID,GET_SELECTED_PED_WEAPON,GET_ENTITY_PLAYER_IS_FREE_AIMING_AT,
+    IS_ENTITY_A_PED,IS_ENTITY_A_VEHICLE,IS_PED_SHOOTING,DOES_ENTITY_EXIST,SET_VEHICLE_UNDRIVEABLE,PLAYER_PED_ID,IS_DISABLED_CONTROL_JUST_PRESSED,GET_VEHICLE_PED_IS_IN,GET_PED_IN_VEHICLE_SEAT,GET_VEHICLE_CLASS,
     GET_ENTITY_SPEED,GET_ENTITY_COORDS,GET_IS_VEHICLE_ENGINE_RUNNING,SET_VEHICLE_ENGINE_ON,
     ADD_BLIP_FOR_COORD,SET_BLIP_SPRITE,SET_BLIP_AS_SHORT_RANGE,SET_TEXT_FONT,SET_TEXT_SCALE,SET_TEXT_COLOUR,
-    BEGIN_TEXT_COMMAND_DISPLAY_TEXT,ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME,END_TEXT_COMMAND_DISPLAY_TEXT,DRAW_RECT,
-    IS_CONTROL_PRESSED,IS_DISABLED_CONTROL_PRESSED,
-    DOES_ENTITY_EXIST,REQUEST_ANIM_DICT,HAS_ANIM_DICT_LOADED,TASK_PLAY_ANIM,STOP_ANIM_TASK)
+    BEGIN_TEXT_COMMAND_DISPLAY_TEXT,ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME,END_TEXT_COMMAND_DISPLAY_TEXT,DRAW_RECT)
