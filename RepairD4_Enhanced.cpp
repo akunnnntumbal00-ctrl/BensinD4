@@ -11,7 +11,7 @@ using namespace d4;
 
 struct Bengkel { float x, y, z; const char* nama; };
 
-static const int JUMLAH_BENGKEL = 10;
+static const int JUMLAH_BENGKEL = 14;
 static Bengkel BENGKEL[JUMLAH_BENGKEL] = {
     { 1767.0f, 3325.0f, 41.4f, "Bengkel Sandy Airfield"   }, //  1 Sandy Shores (Flywheels)
     { 1698.0f, 4792.7f, 41.9f, "Bengkel Grapeseed"        }, //  2 Grapeseed
@@ -23,6 +23,11 @@ static Bengkel BENGKEL[JUMLAH_BENGKEL] = {
     { 2135.0f, 4790.0f, 41.0f, "Bengkel Desa McKenzie"    }, //  8 Pedesaan (hanggar)
     { 2672.0f, 3280.0f, 55.2f, "Bengkel Tepi Senora Fwy"  }, //  9 Pinggir jalan
     {   66.0f, 3711.0f, 39.7f, "Bengkel Terpencil Alamo"  }, // 10 Terpencil (Stab City)
+    // Dalam kota Los Santos (belum diverifikasi di game).
+    { -1417.0f, -446.0f, 35.9f, "Bengkel Del Perro"        }, // 11
+    {  -205.0f,-1310.0f, 31.3f, "Bengkel Strawberry"       }, // 12
+    {   -42.0f,-1680.0f, 29.4f, "Bengkel Davis"            }, // 13
+    {   485.0f,-1315.0f, 29.2f, "Bengkel La Mesa"          }, // 14
 };
 
 // ================================================================ Pengaturan
@@ -409,7 +414,7 @@ static uint32_t waktuLalu = 0, cekLalu = 0;
 static void tutupMenu() { batalServis(); menu = false; }
 
 static bool init() {
-    if (engine != 1730 || !touchApi || !api->result) return false;
+    if ((engine != 1611 && engine != 1730) || !touchApi || !api->result) return false;
     bacaIni();
     return true;
 }
