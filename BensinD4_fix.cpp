@@ -20,7 +20,7 @@ static uint32_t lalu=0;
 
 // EMP Launcher: kena 2x, tangki bocor.
 static const uint32_t EMP=0xDB26713Au;
-struct Kena{int car;int kali;};
+struct Kena{int car;int kali;bool ditandai;};
 static Kena kena[16]; static int nextKena=0;
 static int bidik=0;
 
@@ -75,6 +75,14 @@ static void bocor(int p,float dt){
         if(!k.car||k.kali<2)continue;
         if(!(call<DOES_ENTITY_EXIST>(k.car)&0xff)){k={0,0};continue;}
         float& f=tangki(k.car);
+        // Tangki bocor ditandai di game (800). Kalau bengkel mengembalikan ke 1000, sudah ditambal.
+        if(!k.ditandai){call<SET_VEHICLE_PETROL_TANK_HEALTH>(k.car,bits(800.0f));k.ditandai=true;}
+        else if(real(uint32_t(call<GET_VEHICLE_PETROL_TANK_HEALTH>(k.car)))>=999.0f){
+            if(f<15)f=15; // bensin cadangan untuk ke SPBU
+            call<SET_VEHICLE_UNDRIVEABLE>(k.car,0);
+            call<SET_VEHICLE_ENGINE_ON>(k.car,1,1,0);
+            k={0,0};continue;
+        }
         f-=3.0f*dt; // penuh habis kira-kira 33 detik
         if(f<=0){
             f=0;
@@ -249,7 +257,7 @@ static void tick(uint32_t now){
     else if(f<=0)teks("Bensin habis!",.621f,.807f);
     else if(f<15)teks("Bensin hampir habis",.621f,.807f);
 }
-D4_PLUGIN_V2(init,tick,0,TASK_GO_STRAIGHT_TO_COORD,IS_ENTITY_DEAD,GET_GROUND_Z_FOR_3D_COORD,CLEAR_PED_TASKS,
+D4_PLUGIN_V2(init,tick,0,SET_VEHICLE_PETROL_TANK_HEALTH,GET_VEHICLE_PETROL_TANK_HEALTH,TASK_GO_STRAIGHT_TO_COORD,IS_ENTITY_DEAD,GET_GROUND_Z_FOR_3D_COORD,CLEAR_PED_TASKS,
     REMOVE_ALL_PED_WEAPONS,SET_ENTITY_COORDS,SET_ENTITY_HEADING,REQUEST_MODEL,HAS_MODEL_LOADED,REQUEST_ANIM_DICT,HAS_ANIM_DICT_LOADED,CREATE_PED,DELETE_PED,
     SET_MODEL_AS_NO_LONGER_NEEDED,SET_BLOCKING_OF_NON_TEMPORARY_EVENTS,GIVE_WEAPON_TO_PED,TASK_PLAY_ANIM,
     GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS,GET_ENTITY_HEADING,GET_ENTITY_MODEL,STAT_GET_INT,STAT_SET_INT,PLAYER_ID,GET_SELECTED_PED_WEAPON,GET_ENTITY_PLAYER_IS_FREE_AIMING_AT,
