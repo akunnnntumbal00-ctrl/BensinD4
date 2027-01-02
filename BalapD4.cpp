@@ -1091,6 +1091,18 @@ static bool modelPolisiSiap(){
     const bool m1=muat(POLISI),m2=muat(SUV),m3=muat(MOTOR),m4=muat(COP);
     return m1&&m2&&m3&&m4;
 }
+static bool menapak[BLOK];
+// Blokade dibuat jauh, saat tanahnya belum dimuat. Begitu dimuat, mobil diturunkan lalu dikunci lagi.
+static void tapakkanBlokade(uint32_t now){
+    static uint32_t lalu=0; if(now-lalu<300)return; lalu=now;
+    for(int j=0;j<BLOK;++j){
+        const int v=mobil[BALAP+j];
+        if(!ada(v)||menapak[j]||!ya(call<HAS_COLLISION_LOADED_AROUND_ENTITY>(v)))continue;
+        call<FREEZE_ENTITY_POSITION>(v,0);
+        menapak[j]=ya(call<SET_VEHICLE_ON_GROUND_PROPERLY>(v));
+        call<FREEZE_ENTITY_POSITION>(v,1);
+    }
+}
 static bool buatUnit(int j,const V3& p,float arah){
     const int i=BALAP+j;
     mobil[i]=buatKendaraan(jenisPolisi(j),p,arah);
@@ -1102,6 +1114,7 @@ static bool buatUnit(int j,const V3& p,float arah){
     blip[i]=int(call<ADD_BLIP_FOR_ENTITY>(mobil[i]));
     if(blip[i]){call<SET_BLIP_COLOUR>(blip[i],3);beriNama(blip[i],"Polisi");}
     sasaran[j]=-1;pindah[i]=cek;tertinggal[j]=0;
+    if(j<BLOK)menapak[j]=false;
     return true;
 }
 static bool grupKosong(int g){
@@ -2353,6 +2366,16 @@ static void gambarRute(){
     if(!merekam&&nRekam>=3)titikGaris(rekam[0].x,rekam[0].y,rekam[0].z); // tutup lingkaran
     call<SET_GPS_MULTI_ROUTE_RENDER>(1);
 }
+// Game memotong/menghapus garis GPS saat dilewati, jadi digambar ulang tiap detik.
+// Setelah balapan berakhir garis dihapus; muncul lagi saat balapan berikutnya.
+static void rawatGaris(uint32_t now){
+    static uint32_t lalu=0; static bool tampil=true,tadiBalap=false; static int nLama=0;
+    const bool balap=fase==HITUNG||fase==BALAPAN;
+    if(merekam||nRekam!=nLama||balap)tampil=true;
+    else if(tadiBalap){tampil=false;call<SET_GPS_MULTI_ROUTE_RENDER>(0);call<CLEAR_GPS_MULTI_ROUTE>();}
+    tadiBalap=balap;nLama=nRekam;
+    if(tampil&&now-lalu>=1000){lalu=now;gambarRute();}
+}
 // Waypoint ungu di peta asli diubah jadi pin kuning.
 static void tambahTitik(uint32_t now){
     if(nRekam>=MAKS_REKAM){info("Titik sudah penuh",now);return;}
@@ -2410,6 +2433,8 @@ static void tick(uint32_t now){
     kontrol(now); // tiap frame
     lindungiPemain();
     rekamRute(now);
+    rawatGaris(now);
+    if(fase==BALAPAN&&!berhenti)tapakkanBlokade(now);
     tesApi(now);
     if(fase!=SANTAI&&fase!=PILIH_RUTE&&!adegan)daftarNama(now);
     if(fase==HITUNG||fase==BALAPAN)hitungMundur(now);
@@ -2434,7 +2459,7 @@ static void tick(uint32_t now){
     rawatBandar(posisi(p));
     if(fase==BALAPAN)balapan(now);
 }
-D4_PLUGIN_V2(init,tick,0,GET_VEHICLE_LIVERY_COUNT,SET_VEHICLE_LIVERY,SET_TEXT_CENTRE,SET_TASK_VEHICLE_CHASE_IDEAL_PURSUIT_DISTANCE,DRAW_LINE,DRAW_LIGHT_WITH_RANGE,
+D4_PLUGIN_V2(init,tick,0,HAS_COLLISION_LOADED_AROUND_ENTITY,GET_VEHICLE_LIVERY_COUNT,SET_VEHICLE_LIVERY,SET_TEXT_CENTRE,SET_TASK_VEHICLE_CHASE_IDEAL_PURSUIT_DISTANCE,DRAW_LINE,DRAW_LIGHT_WITH_RANGE,
     SET_VEHICLE_MOD_KIT,SET_VEHICLE_WHEEL_TYPE,GET_NUM_VEHICLE_MODS,SET_VEHICLE_MOD,TOGGLE_VEHICLE_MOD,
     SET_VEHICLE_COLOURS,SET_VEHICLE_NEON_ENABLED,SET_VEHICLE_NEON_COLOUR,SHOOT_SINGLE_BULLET_BETWEEN_COORDS,REQUEST_WEAPON_ASSET,HAS_WEAPON_ASSET_LOADED,SET_VEHICLE_UNDRIVEABLE,
     
