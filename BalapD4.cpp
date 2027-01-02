@@ -26,7 +26,7 @@ static constexpr uint32_t PISTOL=joaat("weapon_combatpistol");
 static uint32_t tembakPol[POL],tembakHeli[HP],ledakRoket=0;
 static uint32_t reloadHeli[HP],slotHeli=0,pengejarBerikut=0;
 static uint32_t jenisPolisi(int j){return j<8?POLISI:j<12?SUV:j==14?MOTOR:POLISI;}
-static constexpr float NGEBUT=125.0f*0.44704f,NOS=150.0f*0.44704f; // mph ke m/detik
+static constexpr float NGEBUT=250.0f/3.6f,NOS=310.0f/3.6f; // km/jam ke m/detik
 // ---------- Rute: 1 keliling map (asli) + 37 rute Street Races 0.7 ----------
 namespace street_races_data {
 struct Vec3 { float x, y, z; };
@@ -1013,7 +1013,8 @@ static bool munculkan(){
         if(!mobil[i])continue;
         call<SET_VEHICLE_ON_GROUND_PROPERLY>(mobil[i]);
         modif(mobil[i],i);
-        call<SET_VEHICLE_TYRES_CAN_BURST>(mobil[i],1);
+        call<SET_VEHICLE_TYRES_CAN_BURST>(mobil[i],0); // ban tidak mudah pecah
+        call<MODIFY_VEHICLE_TOP_SPEED>(mobil[i],bits(80.0f));
         kebal(mobil[i],0); // tanpa armor
         call<FREEZE_ENTITY_POSITION>(mobil[i],1);
         sopir[i]=orang(mobil[i],SOPIR,-1);
@@ -1241,10 +1242,11 @@ static int terdekat(const V3& p,float& d){
 }
 // Hanya satu ban depan per mobil.
 static void pecahBan(int i){
-    if(banPecah[i])return;
+    if(banPecah[i]||rnd(100)>=15)return; // hanya 15% kena ban
     banPecah[i]=true;
     call<SET_VEHICLE_TYRES_CAN_BURST>(mobil[i],1);
     call<SET_VEHICLE_TYRE_BURST>(mobil[i],i%2,0,bits(1000.0f));
+    call<SET_VEHICLE_TYRES_CAN_BURST>(mobil[i],0);
 }
 // Pistol polisi, peluang kena 55%. Kena: satu ban pecah + mogok 3 detik. Kena 3x: mogok total.
 static void tembakPistol(int j,int t,uint32_t now){
@@ -1310,12 +1312,26 @@ static bool tembakMeleset(int j,int t,uint32_t now){
     tembakHeli[j]=now;
     return true;
 }
+// Heli tertinggal jauh: pindahkan ke belakang sasaran (tidak saat sasaran di terowongan).
+static void susulHeli(int j,int t){
+    const V3 a=posisi(heli[j]),b=posisi(mobil[t]);
+    if((a.x-b.x)*(a.x-b.x)+(a.y-b.y)*(a.y-b.y)<220.0f*220.0f)return;
+    const V3 c=offset(mobil[t],0,0,2.0f),d=offset(mobil[t],0,0,45.0f);
+    static int kena_,ent; static uint64_t u[3],n[3]; kena_=0;
+    const int h=int(call<START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE>(bits(c.x),bits(c.y),bits(c.z),bits(d.x),bits(d.y),bits(d.z),1,mobil[t],7));
+    call<GET_SHAPE_TEST_RESULT>(h,ptr(&kena_),ptr(u),ptr(n),ptr(&ent));
+    if(kena_)return;
+    const V3 q=offset(mobil[t],(j-1)*25.0f,-90.0f,42.0f+j*8.0f);
+    call<SET_ENTITY_COORDS>(heli[j],bits(q.x),bits(q.y),bits(q.z),0,0,0,0);
+    call<SET_ENTITY_HEADING>(heli[j],bits(real(uint32_t(call<GET_ENTITY_HEADING>(mobil[t])))));
+    call<SET_VEHICLE_FORWARD_SPEED>(heli[j],bits(real(uint32_t(call<GET_ENTITY_SPEED>(mobil[t])))));
+}
 // Tiga heli bergiliran: satu tembakan tiap 10 detik, reload 15 detik (heli 0: senjata khusus, 30 detik).
 static void heliKejar(uint32_t now){
     static const float POSISI[HP][3]={{0.0f,-45.0f,40.0f},{-35.0f,-60.0f,48.0f},{35.0f,-75.0f,56.0f}};
     for(int j=0;j<HP;++j){
         if(!hidup(heli[j])||!hidup(pilot[j]))continue;
-        if(bidik[j]>=0&&balapHidup(bidik[j]))continue;
+        if(bidik[j]>=0&&balapHidup(bidik[j])){susulHeli(j,bidik[j]);continue;}
         const int t=pilihBuron(now+j*7919);
         if(t<0)return;
         bidik[j]=t;
@@ -1483,7 +1499,7 @@ static uint32_t salipSampai[BALAP],salipBoleh[BALAP],cekSempit[BALAP],mundurSamp
 static bool sempit[BALAP]; static float dasar[BALAP]; static V3 zonaMacet[8];
 static void resetLalu(){
     for(int i=0;i<BALAP;++i){salip[i]=0;sempit[i]=false;salipSampai[i]=salipBoleh[i]=cekSempit[i]=mundurSampai[i]=0;
-        dasar[i]=(105+(i*7)%16)*0.44704f;jelajah[i]=NGEBUT;diamSejak[i]=0;}
+        dasar[i]=(190+(i*7)%16)/3.6f;jelajah[i]=NGEBUT;diamSejak[i]=0;}
     laluBerikut=0;
 }
 static bool diZona(const V3& p,float radius){
@@ -1496,14 +1512,20 @@ static void aturJelajah(int i,float v){
     if(beda<1.0f&&beda>-1.0f)return;
     jelajah[i]=v;call<SET_DRIVE_TASK_CRUISE_SPEED>(sopir[i],bits(v));
 }
-// Lurus kalau jalan 60 m di depan searah dengan mobil.
+// Lurus kalau jalan sampai 260 m di depan searah dengan mobil.
 static bool lurus(int v){
-    V3 n;float a;const V3 d=offset(v,0,60.0f,0);
-    if(!titikJalan(d,n,a)||jarak2(n,d)>20.0f*20.0f)return false;
-    float s=selisih(a,real(uint32_t(call<GET_ENTITY_HEADING>(v))));
-    if(s>90.0f)s-=180.0f;else if(s<-90.0f)s+=180.0f;
-    return s<10.0f&&s>-10.0f;
+    static const float JARAK[3]={60.0f,150.0f,260.0f};
+    const float h=real(uint32_t(call<GET_ENTITY_HEADING>(v)));
+    for(float jauh:JARAK){
+        V3 n;float a;const V3 d=offset(v,0,jauh,0);
+        if(!titikJalan(d,n,a)||(n.x-d.x)*(n.x-d.x)+(n.y-d.y)*(n.y-d.y)>22.0f*22.0f)return false;
+        float s=selisih(a,h);
+        if(s>90.0f)s-=180.0f;else if(s<-90.0f)s+=180.0f;
+        if(s>10.0f||s<-10.0f)return false;
+    }
+    return true;
 }
+static bool lurusKah[BALAP],kosongKah[BALAP],buntut[BALAP];
 static void aturLalu(uint32_t now){
     if(now<laluBerikut)return;
     laluBerikut=now+200;
@@ -1539,9 +1561,15 @@ static void aturLalu(uint32_t now){
             sempit[i]=adaBenda(v,0,0,-7.0f,0,1|16)&&adaBenda(v,0,0,7.0f,0,1|16);
         }
         const bool rapat=sempit[i]||diZona(p[i],120.0f);
-        if(ganti)dasar[i]=(105+(i*7)%16+rnd(8)+peringkat[i]/2)*0.44704f;
+        if(ganti)dasar[i]=(190+(i*7)%16+rnd(20)+peringkat[i])/3.6f;
+        lurusKah[i]=lurus(v);
+        kosongKah[i]=!adaBenda(v,0,3.0f,0,110.0f,2); // tidak ada mobil di depan
+        int hidupN=0;for(int k=0;k<BALAP;++k)if(ikut[k])++hidupN;
+        buntut[i]=peringkat[i]>=hidupN-3&&hidupN>4; // 3 posisi paling belakang
         float target=dasar[i];
         if(nosSampai[i])target=NOS;
+        if(buntut[i])target=lurusKah[i]?NOS:NGEBUT;
+        if(!lurusKah[i]&&target>50.0f)target=50.0f; // belokan: sekitar 180 km/jam
         if(gaya==2&&dikejar)target+=2.0f;
         if(gaya==3&&peringkat[i]>4)target+=3.0f;
         if(rapat&&target>32.0f)target=32.0f;
@@ -1593,11 +1621,21 @@ static void aturLalu(uint32_t now){
             if(ikuti<target)target=ikuti;
         }
         // Rem halus: turun sedikit demi sedikit, lebih kuat hanya kalau hampir menabrak.
-        const float turunMaks=depan>=0&&fd<8.0f?3.0f:1.2f;
+        const float turunMaks=depan>=0&&fd<8.0f?4.0f:2.5f;
         if(target<laju[i]-turunMaks)target=laju[i]-turunMaks;
         aturJelajah(i,target);
         call<SET_ENTITY_MAX_SPEED>(v,bits(target));
-        if(nosSampai[i]&&!lurus(v))nosSampai[i]=0; // tikungan: NOS mati
+        const bool aman_=kosongKah[i]||salip[i]||buntut[i];
+        if(nosSampai[i]){
+            if(!lurusKah[i]||!aman_)nosSampai[i]=0; // belokan atau ada mobil: NOS mati
+            else if(nosSampai[i]<now+500)nosSampai[i]=now+1500; // masih lurus: lanjut terus
+        }
+        // Dorongan supaya benar-benar sampai kecepatan target, hanya di jalan lurus.
+        if(lurusKah[i]&&aman_&&!rapat&&!mundurSampai[i]&&now-mulai>5000&&laju[i]>20.0f&&target>laju[i]+2.0f
+            &&(depan<0||fd>40.0f||menyamping)){
+            const float naikkan=laju[i]+(nosSampai[i]?5.0f:3.0f);
+            call<SET_VEHICLE_FORWARD_SPEED>(v,bits(naikkan>target?target:naikkan));
+        }
         // Pemulihan macet tanpa teleport.
         if(mundurSampai[i]){
             if(now>=mundurSampai[i]){mundurSampai[i]=0;call<CLEAR_PED_TASKS>(sopir[i]);jalankan(i);}
@@ -1680,17 +1718,10 @@ static void efekBalap(uint32_t now){
         const int v=mobil[i];
         cekBenturan(i,now);
         bantuSetir(i,now);
-        if(!nosSampai[i]&&now>=nosBoleh[i]&&!mogokSampai[i]&&!sempit[i]&&!mundurSampai[i]){
-            const float jalanSkrg=real(uint32_t(call<GET_ENTITY_SPEED>(v)));
-            bool pakai=sinarSasaran==i||khususSasaran==i||(jalanSkrg>25.0f&&(salip[i]||rnd(1000)<3));
-            const V3 m=posisi(v);
-            for(int j=0;j<POL&&!pakai;++j)
-                pakai=ada(mobil[BALAP+j])&&jarak2(m,posisi(mobil[BALAP+j]))<15.0f*15.0f;
-            if(pakai&&!diZona(m,260.0f)&&lurus(v)){
-                nosSampai[i]=now+3000;nosBoleh[i]=now+12000;
-                // dorongan awal hanya kalau depan kosong
-                if(!adaBenda(v,0,2.5f,0,30.0f,2))call<SET_VEHICLE_FORWARD_SPEED>(v,bits(jalanSkrg+10.0f>NOS?NOS:jalanSkrg+10.0f));
-            }
+        if(!nosSampai[i]&&(now>=nosBoleh[i]||buntut[i])&&!mogokSampai[i]&&!sempit[i]&&!mundurSampai[i]
+            &&lurusKah[i]&&(kosongKah[i]||salip[i]||buntut[i])&&now-mulai>5000
+            &&real(uint32_t(call<GET_ENTITY_SPEED>(v)))>25.0f&&!diZona(posisi(v),260.0f)){
+            nosSampai[i]=now+8000;nosBoleh[i]=now+11000;
         }
         if(!nosSampai[i])continue;
         if(now>=nosSampai[i]){nosSampai[i]=0;continue;}
