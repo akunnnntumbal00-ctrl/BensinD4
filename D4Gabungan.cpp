@@ -2536,6 +2536,7 @@ static void tambahTitik(uint32_t now){
 static bool tekan(int c){return ya(call<IS_DISABLED_CONTROL_JUST_PRESSED>(0,c));}
 // Buka: tahan D-pad atas. Peta asli tetap bisa dibuka. B pin, X hapus, tahan A selesai.
 static bool ditahan=false;
+static void matikanPonsel(){for(int g=0;g<3;++g){call<DISABLE_CONTROL_ACTION>(g,27,1);call<DISABLE_CONTROL_ACTION>(g,172,1);}}
 static void rekamRute(uint32_t now){
     static uint32_t tahanSejak=0,tahanA=0,selesaiSampai=0;
     if(now<selesaiSampai)tulis("DONE",0.46f,0.3f,1.6f,255,220,0);
@@ -2543,8 +2544,10 @@ static void rekamRute(uint32_t now){
     if(!merekam){
         const int e=ya(call<IS_PED_IN_ANY_VEHICLE>(p,0))?int(call<GET_VEHICLE_PED_IS_IN>(p,0)):p;
         if(real(uint32_t(call<GET_ENTITY_SPEED>(e)))>2.0f){tahanSejak=0;return;} // harus diam
-        call<DISABLE_CONTROL_ACTION>(0,27,1);
-        if(!ya(call<IS_DISABLED_CONTROL_PRESSED>(0,27))){tahanSejak=0;return;}
+        if(tahapDerek){tahanSejak=0;return;}
+        matikanPonsel();
+        if(!ya(call<IS_DISABLED_CONTROL_PRESSED>(0,27))){tahanSejak=0;return;} // tahan D-pad atas
+        call<DESTROY_MOBILE_PHONE>();
         if(!tahanSejak)tahanSejak=now;
         if(now-tahanSejak<1500)return;
         tahanSejak=tahanA=0; // titik lama tetap ada, bisa dilanjutkan
@@ -2552,6 +2555,7 @@ static void rekamRute(uint32_t now){
         for(int k=0;k<SLOT;++k)isiSlot[k]=bacaSlot(k,false);
         return;
     }
+    matikanPonsel(); call<DESTROY_MOBILE_PHONE>(); // selama edit map ponsel ditutup
     if(pilihSlot){
         const int T[4]={27,19,47,51}; for(int c:T)call<DISABLE_CONTROL_ACTION>(0,c,1);
         if(tekan(27))slotPeta=(slotPeta+SLOT-1)%SLOT;
@@ -3754,7 +3758,7 @@ static void d4tick(uint32_t now){
     khusus::tick(now,!balap&&lyn::fase==lyn::SIAGA&&!rpr::menu);
 }
 D4_PLUGIN_V2(d4init,d4tick,0,
-    SET_DRAW_ORIGIN,CLEAR_DRAW_ORIGIN,
+    SET_DRAW_ORIGIN,CLEAR_DRAW_ORIGIN,DESTROY_MOBILE_PHONE,
     GET_POS_ALONG_GPS_TYPE_ROUTE,START_GPS_MULTI_ROUTE,ADD_POINT_TO_GPS_MULTI_ROUTE,SET_GPS_MULTI_ROUTE_RENDER,CLEAR_GPS_MULTI_ROUTE,HAS_COLLISION_LOADED_AROUND_ENTITY,
     GET_VEHICLE_LIVERY_COUNT,SET_VEHICLE_LIVERY,SET_TEXT_CENTRE,SET_TASK_VEHICLE_CHASE_IDEAL_PURSUIT_DISTANCE,DRAW_LINE,DRAW_LIGHT_WITH_RANGE,
     SET_VEHICLE_MOD_KIT,SET_VEHICLE_WHEEL_TYPE,GET_NUM_VEHICLE_MODS,SET_VEHICLE_MOD,TOGGLE_VEHICLE_MOD,SET_VEHICLE_COLOURS,
