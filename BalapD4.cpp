@@ -1,4 +1,4 @@
-// BalapD4 - 20 supercar, bertahan sampai tersisa satu, plus taruhan dan lelang.
+// BalapD4 - 15 supercar, bertahan sampai tersisa satu, plus taruhan dan lelang.
 #include "d4.hpp"
 using namespace d4;
 
@@ -7,15 +7,15 @@ static constexpr uint32_t joaat(const char* s){
     for(;*s;++s){h+=uint8_t(*s);h+=h<<10;h^=h>>6;}
     h+=h<<3;h^=h>>11;h+=h<<15;return h;
 }
-static const int BALAP=20,POL=15,BLOK=12,HP=3,TARUHAN=2500,HADIAH=25000,JUMLAH=BALAP+POL;
+static const int BALAP=15,POL=15,BLOK=12,HP=3,TARUHAN=2500,HADIAH=25000,JUMLAH=BALAP+POL;
 static constexpr uint32_t SUPER[BALAP]={joaat("zentorno"),joaat("t20"),joaat("turismor"),joaat("osiris"),joaat("entityxf"),
     joaat("adder"),joaat("furia"),joaat("vacca"),joaat("cheetah"),joaat("krieger"),
-    joaat("tyrus"),joaat("fmj"),joaat("reaper"),joaat("tempesta"),joaat("pfister811"),
-    joaat("prototipo"),joaat("italigtb"),joaat("nero"),joaat("vagner"),joaat("xa21")};
+    joaat("tyrus"),joaat("fmj"),joaat("reaper"),joaat("tempesta"),joaat("pfister811")};
 static constexpr uint32_t VAN=joaat("pbus");
 // Harga lelang (mobil bekas balapan), urut sama dengan SUPER.
-static const int HARGA[BALAP]={250000,350000,770000,175000,680000,280000,230000,155000,85000,55000,
-    52000,610000,560000,390000,940000,500000,460000,415000,310000,690000};
+static const int HARGA[BALAP]={250000,350000,770000,175000,680000,
+    280000,230000,155000,85000,55000,
+    52000,610000,560000,390000,940000};
 static constexpr uint32_t POLISI=joaat("police3"),SOPIR=joaat("a_m_y_stwhi_01"),COP=joaat("s_m_y_cop_01"),
     HELIPOL=joaat("polmav"),SMG=joaat("weapon_microsmg"),SENAPAN=joaat("weapon_carbinerifle"),
     POLA=joaat("firing_pattern_full_auto"),ROKET=joaat("weapon_rpg"),SUV=joaat("sheriff2"),MOTOR=joaat("policeb"),DURI=joaat("p_ld_stinger_s");
@@ -635,8 +635,8 @@ static int tanda=0;
 struct V3{float x,y,z;};
 // Taruhan & nonton
 static const char* const NAMA[BALAP]={"Zarko Velmir","Aurel Kavasta","Nikos Drevanne","Ilya Sorovik","Tavian Orlo",
-    "Kaelo Marindu","Renzo Valtieri","Osric Vandhel","Mirae Solunda","Dario Quesvel","Yusra Almazir","Bjorn Kaldvik",
-    "Lucan Ferrose","Anzu Hiraveld","Sevka Dunarov","Teodor Wyndmar","Ravi Azhkent","Elio Castamar","Freya Nordlun","Jax Obrennan"};
+    "Kaelo Marindu","Renzo Valtieri","Osric Vandhel","Mirae Solunda","Dario Quesvel",
+    "Yusra Almazir","Bjorn Kaldvik","Lucan Ferrose","Anzu Hiraveld","Sevka Dunarov"};
 enum Fase{SANTAI,PILIH_RUTE,MENU,HITUNG,BALAPAN};
 static Fase fase=SANTAI;
 static int bandar=0,pilihan=0,jagoan=-1,nonton=-1,mobilPemain=0;
@@ -675,12 +675,13 @@ static const float* tujuan(int i){return titik(tahap[i]);}
 static const int NEON[10][3]={{30,80,255},{255,20,10},{0,255,60},{150,0,255},{255,60,170},
     {255,185,20},{190,225,255},{0,255,255},{255,110,0},{255,0,255}};
 // Cat unik tiap mobil (ID warna GTA) dan RGB-nya untuk notifikasi.
-static const int CAT[BALAP]={111,27,38,89,92,64,70,37,135,145,4,53,28,73,88,137,71,138,125,12};
+static const int CAT[BALAP]={111,27,38,89,92,64,70,37,135,145,4,53,28,73,88};
 static const int CAT_RGB[BALAP][3]={{245,245,245},{230,30,30},{255,130,0},{255,230,0},{140,255,50},
-    {40,90,255},{80,190,255},{215,175,80},{255,40,150},{150,70,255},{185,190,200},{30,150,80},
-    {210,30,60},{30,120,200},{250,200,40},{255,135,190},{120,80,180},{245,160,30},{60,190,110},{140,140,140}};
+    {40,90,255},{80,190,255},{215,175,80},{255,40,150},{150,70,255},
+    {185,190,200},{30,150,80},{210,30,60},{30,120,200},{250,200,40}};
 static uint32_t nosSampai[BALAP],nosBoleh[BALAP],lajuBerikut=0,majuSejak[BALAP];
-static int nMacet=0;
+static int nMacet=0,gagal[BALAP];
+static uint32_t jejakSejak[BALAP];
 static int sinarUnit=-1,sinarSasaran=-1; static uint32_t sinarSampai=0,sinarBerikut=0;
 static float rusak[BALAP][4],rusakLot[BALAP][4];
 static V3 lajuLalu[BALAP]; static uint32_t cekTabrak[BALAP];
@@ -732,10 +733,9 @@ static void tulis(const char* t,float x,float y,float skala,int r,int g,int b,in
     call<END_TEXT_COMMAND_DISPLAY_TEXT>(bits(x),bits(y));
 }
 // Notifikasi tengah layar: diantrekan, satu per satu, 3 detik, warna mengikuti cat mobil (urut WARNA di modif).
-static const char* const MOBIL[BALAP]={"PEGASSI ZENTORNO","PROGEN T20","GROTTI TURISMO R","PEGASSI OSIRIS",
-    "OVERFLOD ENTITY XF","TRUFFADE ADDER","GROTTI FURIA","PEGASSI VACCA","GROTTI CHEETAH","BENEFACTOR KRIEGER",
-    "PROGEN TYRUS","VAPID FMJ","PEGASSI REAPER","PEGASSI TEMPESTA","PFISTER 811","GROTTI X80 PROTO",
-    "PROGEN ITALI GTB","TRUFFADE NERO","DEWBAUCHEE VAGNER","OCELOT XA-21"};
+static const char* const MOBIL[BALAP]={"PEGASSI ZENTORNO","PROGEN T20","GROTTI TURISMO R","PEGASSI OSIRIS","OVERFLOD ENTITY XF",
+    "TRUFFADE ADDER","GROTTI FURIA","PEGASSI VACCA","GROTTI CHEETAH","BENEFACTOR KRIEGER",
+    "PROGEN TYRUS","VAPID FMJ","PEGASSI REAPER","PEGASSI TEMPESTA","PFISTER 811"};
 struct Kabar{int i;const char* judul;};
 static Kabar antre[BALAP]; static int kepala=0,isiAntre=0; static uint32_t kabarMulai=0;
 static void umumkan(int i,const char* judul){
@@ -884,10 +884,23 @@ static void lepas(){
     aktif=false;
 }
 static float jelajah[BALAP]; // kecepatan jelajah terakhir yang dikirim ke AI
+static float nyata[BALAP][3]; static bool menempel[BALAP]; static uint32_t cobaTempel[BALAP];
+// Titik jalan terdekat yang arahnya menuju "arahKe". jenis 0 = jalan besar beraspal saja.
+static bool nodeJalan(const float* c,const float* arahKe,int jenis,V3& pos,float& arah){
+    static uint64_t p[3]; static float h; p[0]=p[1]=p[2]=0; h=0;
+    if(!ya(call<GET_NTH_CLOSEST_VEHICLE_NODE_FAVOUR_DIRECTION>(bits(c[0]),bits(c[1]),bits(c[2]),
+        bits(arahKe[0]),bits(arahKe[1]),bits(arahKe[2]),1,ptr(p),ptr(&h),jenis,bits(3.0f),0)))return false;
+    pos={real(uint32_t(p[0])),real(uint32_t(p[1])),real(uint32_t(p[2]))}; arah=h; return true;
+}
 static void jalankan(int i){
     jelajah[i]=NGEBUT;
-    const float* c=tujuan(i);
-    call<TASK_VEHICLE_DRIVE_TO_COORD_LONGRANGE>(sopir[i],mobil[i],bits(c[0]),bits(c[1]),bits(c[2]),bits(NGEBUT),524348,bits(5.0f));
+    const float* c=tujuan(i); const float* n=titik(tahap[i]+1);
+    nyata[i][0]=c[0];nyata[i][1]=c[1];nyata[i][2]=c[2];
+    V3 q;float arah;
+    const float batas=ruteAktif?40.0f:180.0f;
+    menempel[i]=nodeJalan(c,n,ruteAktif?1:0,q,arah)&&(q.x-c[0])*(q.x-c[0])+(q.y-c[1])*(q.y-c[1])<batas*batas;
+    if(menempel[i]){nyata[i][0]=q.x;nyata[i][1]=q.y;nyata[i][2]=q.z;}
+    call<TASK_VEHICLE_DRIVE_TO_COORD_LONGRANGE>(sopir[i],mobil[i],bits(nyata[i][0]),bits(nyata[i][1]),bits(nyata[i][2]),bits(NGEBUT),524348,bits(5.0f));
 }
 static int orang(int v,uint32_t model,int kursi){
     const int o=int(call<CREATE_PED_INSIDE_VEHICLE>(v,4,model,kursi,0,0));
@@ -947,7 +960,7 @@ static bool munculkan(){
     for(int j=0;j<HP;++j){tembakHeli[j]=reloadHeli[j]=0;bidik[j]=-1;}
     slotHeli=0;giliran=0;
     nMacet=0;
-    for(int i=0;i<BALAP;++i)majuSejak[i]=0;
+    for(int i=0;i<BALAP;++i){majuSejak[i]=jejakSejak[i]=cobaTempel[i]=0;gagal[i]=0;}
     for(int i=0;i<BALAP;++i){turunKeluar[i]=false;nosSampai[i]=nosBoleh[i]=naikSampai[i]=0;
         peringkat[i]=i;naik[i]=0;barisY[i]=0.30f+i*0.033f;}
     sinarSasaran=-1;sinarBerikut=0;lajuBerikut=0;urutCek=0;
@@ -968,8 +981,8 @@ static bool munculkan(){
         if(blip[i]){call<SET_BLIP_COLOUR>(blip[i],1);beriNama(blip[i],NAMA[i]);}
         tahap[i]=0;++jadi;
     }
-    // Hanya 8 atau 9 yang meledak, sisanya ditangkap.
-    sisaElim=jadi-1; sisaLedak=8+int(cek/1000%2);
+    // Hanya 6 atau 7 yang meledak, sisanya ditangkap.
+    sisaElim=jadi-1; sisaLedak=6+int(cek/1000%2);
     return jadi>=2;
 }
 // 50 detik setelah start: blokade polisi dipasang, heli polisi datang.
@@ -1566,18 +1579,18 @@ static void segitiga(const V3& a,const V3& b,const V3& c,int r,int g,int bl,int 
     call<DRAW_POLY>(bits(c.x),bits(c.y),bits(c.z),bits(b.x),bits(b.y),bits(b.z),bits(a.x),bits(a.y),bits(a.z),r,g,bl,alfa);
 }
 static void apiKnalpot(int v,const int* w){
-    static const float LINGKAR[6][2]={{1.0f,0.0f},{0.5f,0.866f},{-0.5f,0.866f},{-1.0f,0.0f},{-0.5f,-0.866f},{0.5f,-0.866f}};
     for(int s=-1;s<=1;s+=2){
-        for(int lapis=0;lapis<3;++lapis){ // luar, tengah, inti
-            const float jari=lapis==0?0.24f:lapis==1?0.16f:0.08f;
-            const float panjang=(lapis==0?1.9f:lapis==1?1.3f:0.7f)*(0.8f+rnd(40)*0.01f);
-            const int campur=lapis==0?0:lapis==1?1:3; // makin ke dalam makin putih
-            const int r=w[0]+(255-w[0])*campur/4,g=w[1]+(255-w[1])*campur/4,b=w[2]+(255-w[2])*campur/4;
-            const int alfa=lapis==0?110:lapis==1?170:235;
-            V3 ring[6];
-            for(int k=0;k<6;++k)ring[k]=offset(v,s*0.45f+LINGKAR[k][0]*jari,-2.35f,0.15f+LINGKAR[k][1]*jari);
-            const V3 ujung=offset(v,s*0.45f+(rnd(11)-5)*0.012f,-2.35f-panjang,0.15f+(rnd(11)-5)*0.012f);
-            for(int k=0;k<6;++k)segitiga(ring[k],ring[(k+1)%6],ujung,r,g,b,alfa);
+        if(!rnd(5))continue; // letupan putus-putus seperti backfire
+        const float x=s*0.45f,y=-2.35f,z=0.15f,ledak=0.6f+rnd(90)*0.01f;
+        for(int lidah=0;lidah<4;++lidah){ // lidah api pendek, arah dan panjang acak
+            const bool inti=lidah==0;
+            const float jari=inti?0.09f:0.15f,panjang=ledak*(inti?0.45f:0.6f+rnd(60)*0.01f);
+            const float ex=inti?0.0f:(rnd(11)-5)*0.05f,ez=inti?0.0f:(rnd(11)-4)*0.045f;
+            const int r=inti?(w[0]+765)/4:w[0],g=inti?(w[1]+765)/4:w[1],b=inti?(w[2]+765)/4:w[2];
+            const V3 p0=offset(v,x-jari,y,z-jari*0.6f),p1=offset(v,x+jari,y,z-jari*0.6f),p2=offset(v,x,y,z+jari),
+                ujung=offset(v,x+ex,y-panjang,z+ez);
+            const int alfa=inti?240:150;
+            segitiga(p0,p1,ujung,r,g,b,alfa);segitiga(p1,p2,ujung,r,g,b,alfa);segitiga(p2,p0,ujung,r,g,b,alfa);
         }
     }
 }
@@ -1877,22 +1890,59 @@ static bool adeganHukum(uint32_t now){
     return false;
 }
 static float jarakBaik[BALAP];
+static V3 jejak[BALAP];
 static void lanjutCheckpoint(int i,uint32_t now){
     ++tahap[i];majuSejak[i]=0;
     jalankan(i);
 }
-// Radius menyesuaikan jarak antar titik, jadi rute pendek pun dilewati berurutan.
-// Dianggap lewat kalau masuk radius, atau sudah melampauinya (tidak pernah disuruh balik arah).
+// Upaya terakhir untuk mobil nyangkut/berputar: taruh di jalan besar terdekat ke arah tujuan.
+// Hanya di luar pandangan, kecuali sudah sangat lama.
+static bool selamatkan(int i,bool paksa){
+    const V3 m=posisi(mobil[i]);
+    if(!paksa&&(nonton==i||jarak2(m,posisi(ped()))<150.0f*150.0f||ya(call<IS_ENTITY_ON_SCREEN>(mobil[i]))))return false;
+    const float* c=nyata[i];
+    const float dx=c[0]-m.x,dy=c[1]-m.y,d=__builtin_sqrtf(dx*dx+dy*dy);
+    if(d<1.0f)return false;
+    const float jauh=d<70.0f?d:70.0f;
+    const float titikAju[3]={m.x+dx/d*jauh,m.y+dy/d*jauh,m.z};
+    V3 q;float arah;
+    if(!nodeJalan(titikAju,c,ruteAktif?1:0,q,arah)||jarak2(q,m)>250.0f*250.0f)return false;
+    for(int k=0;k<BALAP;++k)if(k!=i&&balapHidup(k)&&jarak2(q,posisi(mobil[k]))<8.0f*8.0f)return false;
+    call<CLEAR_PED_TASKS>(sopir[i]);
+    call<SET_ENTITY_COORDS>(mobil[i],bits(q.x),bits(q.y),bits(q.z+0.5f),0,0,0,0);
+    call<SET_ENTITY_HEADING>(mobil[i],bits(arah));
+    call<SET_VEHICLE_ON_GROUND_PROPERLY>(mobil[i]);
+    call<SET_VEHICLE_FORWARD_SPEED>(mobil[i],bits(20.0f));
+    mundurSampai[i]=0;jalankan(i);
+    return true;
+}
+// Radius menyesuaikan jarak antar titik. Lewat kalau masuk radius atau sudah melampauinya.
 static void cekCheckpoint(int i,uint32_t now){
-    const float* b=titik(tahap[i]-1); const float* c=tujuan(i); const float* n=titik(tahap[i]+1);
+    // titik jalan baru bisa ditemukan setelah dekat: arahkan ulang sekali
+    if(!menempel[i]&&now>=cobaTempel[i]){
+        cobaTempel[i]=now+3000;
+        const float* t=tujuan(i); const V3 m=posisi(mobil[i]);
+        if((m.x-t[0])*(m.x-t[0])+(m.y-t[1])*(m.y-t[1])<500.0f*500.0f)jalankan(i);
+    }
+    const float* b=titik(tahap[i]-1); const float* c=nyata[i]; const float* n=titik(tahap[i]+1);
     const V3 m=posisi(mobil[i]); const float mm[3]={m.x,m.y,m.z};
     const float d=jarakDatar(mm,c),masuk=jarakDatar(b,c),keluar=jarakDatar(c,n);
     float radius=0.35f*(masuk<keluar?masuk:keluar);
     radius=radius<30.0f?30.0f:radius>300.0f?300.0f:radius;
     float batas=0.5f*masuk; batas=batas<radius?radius:batas>800.0f?800.0f:batas;
-    if(d<radius||(d<batas&&(m.x-c[0])*(c[0]-b[0])+(m.y-c[1])*(c[1]-b[1])>0)){lanjutCheckpoint(i,now);return;}
-    if(!majuSejak[i]||d<jarakBaik[i]-20.0f||mogokSampai[i]){jarakBaik[i]=d;majuSejak[i]=now;return;}
-    if(now-majuSejak[i]>30000)lanjutCheckpoint(i,now); // berputar-putar: lewati checkpoint ini
+    if(d<radius||(d<batas&&(m.x-c[0])*(c[0]-b[0])+(m.y-c[1])*(c[1]-b[1])>0)){gagal[i]=0;lanjutCheckpoint(i,now);return;}
+    if(mogokSampai[i]){majuSejak[i]=jejakSejak[i]=0;return;}
+    // Nyangkut: 12 detik hampir tidak berpindah.
+    if(!jejakSejak[i]||jarak2(m,jejak[i])>60.0f*60.0f){jejak[i]=m;jejakSejak[i]=now;}
+    else if(now-jejakSejak[i]>12000){
+        if(selamatkan(i,now-jejakSejak[i]>25000)){jejakSejak[i]=0;majuSejak[i]=0;return;}
+    }
+    // Berputar-putar: 15 detik tidak mendekat. Lewati titik, kalau terulang pindahkan ke jalan.
+    if(!majuSejak[i]||d<jarakBaik[i]-25.0f){jarakBaik[i]=d;majuSejak[i]=now;return;}
+    if(now-majuSejak[i]>15000){
+        if(++gagal[i]>=2&&selamatkan(i,gagal[i]>=3)){gagal[i]=0;majuSejak[i]=0;return;}
+        lanjutCheckpoint(i,now);
+    }
 }
 static void balapan(uint32_t now){
     if(menangPada){ // 5 detik bertahan sudah lewat: hukuman di gurun
@@ -2201,4 +2251,4 @@ D4_PLUGIN_V2(init,tick,0,GET_VEHICLE_LIVERY_COUNT,SET_VEHICLE_LIVERY,SET_TEXT_CE
     DO_SCREEN_FADE_OUT,DO_SCREEN_FADE_IN,REQUEST_COLLISION_AT_COORD,TASK_SHOOT_AT_ENTITY,SET_ENTITY_HEALTH,DISABLE_CONTROL_ACTION,IS_DISABLED_CONTROL_JUST_PRESSED,TASK_START_SCENARIO_IN_PLACE,
     TASK_ENTER_VEHICLE,SET_PED_RANDOM_COMPONENT_VARIATION,SET_VEHICLE_DOORS_LOCKED,SET_VEHICLE_DAMAGE,
     DELETE_ENTITY,ATTACH_ENTITY_TO_ENTITY,DETACH_ENTITY,PLAY_PED_AMBIENT_SPEECH_NATIVE,GET_GROUND_Z_FOR_3D_COORD,SET_ENTITY_PROOFS,SET_VEHICLE_DOORS_SHUT,CREATE_OBJECT,PLACE_OBJECT_ON_GROUND_PROPERLY,SET_VEHICLE_TYRE_BURST,GET_NTH_CLOSEST_VEHICLE_NODE_WITH_HEADING,SET_ENTITY_MAX_SPEED,REQUEST_NAMED_PTFX_ASSET,HAS_NAMED_PTFX_ASSET_LOADED,GET_ENTITY_SPEED,USE_PARTICLE_FX_ASSET,SET_PARTICLE_FX_NON_LOOPED_COLOUR,START_PARTICLE_FX_NON_LOOPED_ON_ENTITY,IS_VEHICLE_DRIVEABLE,SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME,SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME,SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED,SET_VEHICLE_STRONG,SMASH_VEHICLE_WINDOW,SET_VEHICLE_DOOR_BROKEN,GET_ENTITY_SPEED_VECTOR,HAS_ENTITY_COLLIDED_WITH_ANYTHING,START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE,GET_SHAPE_TEST_RESULT,APPLY_FORCE_TO_ENTITY,IS_DISABLED_CONTROL_PRESSED,DRAW_POLY,TASK_VEHICLE_TEMP_ACTION,SET_DRIVE_TASK_CRUISE_SPEED,
-    SET_ENTITY_NO_COLLISION_ENTITY,IS_POINT_ON_ROAD,PLAYER_PED_ID)
+    SET_ENTITY_NO_COLLISION_ENTITY,IS_POINT_ON_ROAD,GET_NTH_CLOSEST_VEHICLE_NODE_FAVOUR_DIRECTION,IS_ENTITY_ON_SCREEN,PLAYER_PED_ID)
