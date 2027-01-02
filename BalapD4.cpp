@@ -8,10 +8,10 @@ static constexpr uint32_t joaat(const char* s){
     h+=h<<3;h^=h>>11;h+=h<<15;return h;
 }
 static const int BALAP=20,POL=18,HP=8,TARUHAN=2500,HADIAH=25000,JUMLAH=BALAP+POL;
-static constexpr uint32_t SUPER[BALAP]={joaat("torero2"),joaat("ignus"),joaat("zeno"),joaat("champion"),joaat("furia"),
-    joaat("tigon"),joaat("krieger"),joaat("emerus"),joaat("thrax"),joaat("zorrusso"),
-    joaat("s80"),joaat("deveste"),joaat("tezeract"),joaat("tyrant"),joaat("taipan"),
-    joaat("visione"),joaat("autarch"),joaat("sc1"),joaat("xa21"),joaat("vagner")};
+static constexpr uint32_t SUPER[BALAP]={joaat("zentorno"),joaat("t20"),joaat("turismor"),joaat("osiris"),joaat("entityxf"),
+    joaat("adder"),joaat("furia"),joaat("vacca"),joaat("cheetah"),joaat("krieger"),
+    joaat("tyrus"),joaat("fmj"),joaat("reaper"),joaat("tempesta"),joaat("pfister811"),
+    joaat("prototipo"),joaat("italigtb"),joaat("nero"),joaat("vagner"),joaat("xa21")};
 static constexpr uint32_t VAN=joaat("pbus");
 // Harga lelang (mobil bekas balapan), urut sama dengan SUPER.
 static const int HARGA[BALAP]={250000,350000,770000,175000,680000,280000,230000,155000,85000,55000,
@@ -23,7 +23,7 @@ static constexpr uint32_t POLISI=joaat("police3"),SOPIR=joaat("a_m_y_stwhi_01"),
 static constexpr uint32_t PISTOL=joaat("weapon_combatpistol");
 static bool siaga[POL];                      // menunggu di depan
 static uint32_t tembakPol[POL],tembakHeli[HP],ledakRoket=0;
-static int roket[HP],kenaRoket[BALAP];
+static int roket[HP];
 static uint32_t jenisPolisi(int j){return j<8?POLISI:j<14?SUV:MOTOR;}
 static constexpr float NGEBUT=300.0f/3.6f;
 // Rute keliling map. Titik 0 = start sekaligus finis. Koordinat perkiraan.
@@ -32,8 +32,9 @@ static const float RUTE[][3]={{-410,-495,25},{-2200,-350,13},{-3030,150,11},{-25
 static const int N_RUTE=int(sizeof(RUTE)/sizeof(RUTE[0])); 
 static const float* titik(int k){return RUTE[(k+1)%N_RUTE];}
 
-static int mobil[JUMLAH],sopir[JUMLAH],blip[JUMLAH],tahap[BALAP],kena[BALAP],sumber[BALAP];
+static int mobil[JUMLAH],sopir[JUMLAH],blip[JUMLAH],tahap[BALAP],kena[BALAP];
 static int penembak[POL],sasaran[POL];
+static uint32_t mogokSampai[BALAP]; static bool banPecah[BALAP];
 static int heli[HP],pilot[HP],gunner[HP],bidik[HP];
 static uint32_t pindah[JUMLAH],mulai=0,berikut=0,cek=0,ledakTerakhir=0,menangPada=0;
 static bool aktif=false,berhenti=false;
@@ -57,16 +58,20 @@ static int blipLelang=0; static bool diam[BALAP]; // mobil asli yang masih dibek
 static const float SITA[3]={855.0f,-1345.0f,26.0f}; // lot La Mesa, perkiraan
 static int blipSita=0,derek=0,sopirDerek=0,tahapDerek=0,bawaan=0; static uint32_t waktuDerek=0;
 static const float LELANG[3]={-1336.0f,-3044.0f,13.9f}; // apron hanggar LSIA, perkiraan
-static int regu=0,polRegu[3],tersangka=-1; static uint32_t waktuRegu=0; static bool reguBidik=false;
-static V3 titikKeluar[BALAP];
-// Polisi: pistol menembak satu ban, heli menembak roket tiap 5 detik.
-static constexpr uint32_t EMP=0xDB26713Au;
-static int buron=-1,penembakEmp=0; static uint32_t tembakTerakhir=0,nyalaLagi=0,sinarSampai=0;
-static int mogokSementara=-1;
-static int polisiMuncul=0; static uint32_t gelombangBerikut=0;
+// Adegan hukuman mati di gurun (lapangan terbang Sandy Shores, perkiraan)
+static const float GURUN[3]={1700.0f,3250.0f,41.0f};
+static const int ALGOJO=8;
+static int adegan=0,nTerpidana=0,terpidana[BALAP],algojo[ALGOJO],mobilAdegan=0,mobilJuara=0;
+static uint32_t waktuAdegan=0;
+static V3 asalAdegan;
+// Polisi: pistol memecah satu ban, 1 heli menembak basoka tiap 25 detik.
+static uint32_t gelombangBerikut=0;
+static int buron=-1;
 static int roketSasaran=-1; static uint32_t roketKena=0; // roket heli yang sedang meluncur
-static int incar[3]={-1,-1,-1}; // 3 regu, 3 sasaran berbeda
-static uint32_t terlihat[3],peringatan[BALAP],lolosSampai[BALAP];
+static uint32_t roketHeli[3],roketTerakhir=0,tertinggal[POL];
+// Senjata pulsa ala film (heli ke-4): sinar 1,5 detik lalu mobil meledak. Jeda 30 detik.
+static int pulsaSasaran=-1; static uint32_t pulsaKena=0,pulsaTerakhir=0;
+static uint32_t peringatan[BALAP];
 static int duri=0,blokir[2]={-1,-1},giliran=0; static uint32_t duriHabis=0,blokirHabis=0,rintangBerikut=0;
 static bool turunKeluar[BALAP]; // sudah disuruh keluar mobil
 // Lelang
@@ -114,6 +119,19 @@ static void tulis(const char* t,float x,float y,float skala,int r,int g,int b){
     call<BEGIN_TEXT_COMMAND_DISPLAY_TEXT>(ptr("STRING"));
     call<ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME>(ptr(t));
     call<END_TEXT_COMMAND_DISPLAY_TEXT>(bits(x),bits(y));
+}
+// Notifikasi tengah layar, warnanya mengikuti cat mobil (urut WARNA di modif).
+static char kabar[64]; static int kabarW=0; static uint32_t kabarSampai=0;
+static void umumkan(int i,const char* apa,uint32_t now){
+    char* d=kabar; for(const char* a=NAMA[i];*a;)*d++=*a++; for(const char* a=apa;*a;)*d++=*a++; *d=0;
+    kabarW=i%10; kabarSampai=now+4000;
+}
+static void gambarKabar(uint32_t now){
+    static const int RGB[10][3]={{170,170,170},{230,30,30},{255,130,0},{255,220,0},{120,255,60},
+        {40,90,255},{80,190,255},{240,190,40},{255,60,180},{170,80,255}};
+    if(now>=kabarSampai)return;
+    call<SET_TEXT_CENTRE>(1);
+    tulis(kabar,0.5f,0.40f,0.9f,RGB[kabarW][0],RGB[kabarW][1],RGB[kabarW][2]);
 }
 static void info(const char* t,uint32_t now){pesan=t;pesanSampai=now+5000;}
 static bool balapHidup(int i){return !status[i]&&hidup(mobil[i])&&hidup(sopir[i]);}
@@ -171,11 +189,11 @@ static void tonton(int mulaiDari,int arah){
 }
 
 // ---------- Balapan ----------
-static void bubarkanRegu();
+static void bersihkanAdegan();
 static void hapusDuri();
 static void bubarkanBlokir();
 static void lepas(){
-    turun(); bubarkanRegu(); hapusDuri(); bubarkanBlokir(); fase=SANTAI; jagoan=-1; polisiJalan=false; satuSejak=0;
+    turun(); bersihkanAdegan(); hapusDuri(); bubarkanBlokir(); fase=SANTAI; jagoan=-1; polisiJalan=false; satuSejak=0;
     if(ada(sopirVan))call<SET_PED_AS_NO_LONGER_NEEDED>(ptr(&sopirVan));
     if(ada(van))call<SET_VEHICLE_AS_NO_LONGER_NEEDED>(ptr(&van));
     van=sopirVan=0;
@@ -222,15 +240,15 @@ static void modif(int v,int i){
     static const int NEON[5][3]={{0,255,255},{255,0,255},{0,255,60},{255,40,0},{40,80,255}};
     call<SET_VEHICLE_MOD_KIT>(v,0);
     call<SET_VEHICLE_WHEEL_TYPE>(v,7); // velg high-end
-    const int slotMod[]={0,1,2,3,4,5,6,7,8,10,11,12,13,15,16,23,48};
+    // spoiler, bodykit, suspensi (15), velg (23), livery (48). Tanpa mesin/rem/transmisi/turbo.
+    const int slotMod[]={0,1,2,3,4,6,7,8,9,10,15,23,48};
     for(int m:slotMod){
         const int n=int(call<GET_NUM_VEHICLE_MODS>(v,m));
         if(n<=0)continue;
-        const bool maks=m>=11&&m<=16; // performa selalu level tertinggi
-        call<SET_VEHICLE_MOD>(v,m,maks?n-1:(i*3+m)%n,0);
+        call<SET_VEHICLE_MOD>(v,m,m==0?n-1:(i*3+m)%n,0);
     }
-    call<TOGGLE_VEHICLE_MOD>(v,18,1); // turbo
-    call<TOGGLE_VEHICLE_MOD>(v,22,1); // xenon
+    const int nl=int(call<GET_VEHICLE_LIVERY_COUNT>(v));
+    if(nl>0)call<SET_VEHICLE_LIVERY>(v,i%nl);
     call<SET_VEHICLE_COLOURS>(v,WARNA[i%10],WARNA[(i+3)%10]);
     for(int k=0;k<4;++k)call<SET_VEHICLE_NEON_ENABLED>(v,k,1);
     const int* c=NEON[i%5];
@@ -252,17 +270,17 @@ static bool muatSemua(){
 }
 // Semua mobil muncul di belakang bandar dalam keadaan diam.
 static bool munculkan(){
+    if(ada(mobilJuara)){call<FREEZE_ENTITY_POSITION>(mobilJuara,0);call<SET_VEHICLE_AS_NO_LONGER_NEEDED>(ptr(&mobilJuara));}
+    mobilJuara=0;
     int jadi=0;
     const float arah=real(uint32_t(call<GET_ENTITY_HEADING>(bandar)));
-    for(int i=0;i<BALAP;++i){status[i]=0;kena[i]=sumber[i]=0;}
-    buron=-1;mogokSementara=-1;
-    for(int g=0;g<3;++g){incar[g]=-1;terlihat[g]=0;}
-    for(int i=0;i<BALAP;++i)peringatan[i]=lolosSampai[i]=0;
+    for(int i=0;i<BALAP;++i){status[i]=0;kena[i]=0;mogokSampai[i]=0;banPecah[i]=false;}
+    buron=-1;
+    for(int i=0;i<BALAP;++i)peringatan[i]=0;
     blokir[0]=blokir[1]=-1;rintangBerikut=0;roketSasaran=-1;
-    polisiMuncul=0;gelombangBerikut=0;ledakRoket=0;
+    gelombangBerikut=0;ledakRoket=0;pulsaSasaran=-1;kabarSampai=0;berhenti=false;
     for(int j=0;j<POL;++j){siaga[j]=false;tembakPol[j]=0;}
     for(int j=0;j<HP;++j){roket[j]=-1;tembakHeli[j]=0;}
-    for(int i=0;i<BALAP;++i)kenaRoket[i]=0;
     for(int i=0;i<BALAP;++i)turunKeluar[i]=false;
     for(int i=0;i<BALAP;++i){ // polisi muncul belakangan, bertahap
         const V3 pos=offset(bandar,i%2?-8.5f:-4.0f,-9.0f*(i/2),-1.0f);
@@ -270,13 +288,13 @@ static bool munculkan(){
         if(!mobil[i])continue;
         call<SET_VEHICLE_ON_GROUND_PROPERLY>(mobil[i]);
         modif(mobil[i],i);
+        call<SET_VEHICLE_TYRES_CAN_BURST>(mobil[i],0); // ban hanya pecah lewat pecahBan()
         kebal(mobil[i],0); // bisa lecet & penyok, tapi kebal peluru, api, dan ledakan
         call<SET_ENTITY_PROOFS>(mobil[i],1,1,1,0,1,1,1,1);
         call<FREEZE_ENTITY_POSITION>(mobil[i],1);
         sopir[i]=orang(mobil[i],SOPIR,-1);
         if(!sopir[i])continue;
         kebal(sopir[i],1);
-        call<MODIFY_VEHICLE_TOP_SPEED>(mobil[i],bits(60.0f));
         blip[i]=int(call<ADD_BLIP_FOR_ENTITY>(mobil[i]));
         if(blip[i]){call<SET_BLIP_COLOUR>(blip[i],1);beriNama(blip[i],NAMA[i]);}
         tahap[i]=0;++jadi;
@@ -285,9 +303,10 @@ static bool munculkan(){
     sisaElim=jadi-1; sisaLedak=8+int(cek/1000%2); ledakBerikut=false;
     return jadi>=2;
 }
-// 10 detik setelah start: mobil polisi jalan, heli polisi datang.
+// 10 detik setelah start: blokade polisi dipasang, heli polisi datang.
 static void mulaiKejar(uint32_t now){
-    polisiJalan=true; ledakTerakhir=now;
+    polisiJalan=true; ledakTerakhir=now; ledakRoket=now;
+    roketTerakhir=pulsaTerakhir=now; for(uint32_t& x:roketHeli)x=now; pulsaSasaran=-1;
     const V3 p=offset(bandar,0,-60.0f,0);
     for(int j=0;j<HP;++j){
         heli[j]=buatKendaraan(HELIPOL,{p.x+(j%5-2)*30.0f,p.y-(j/5)*35.0f,p.z+40.0f+(j%5)*8.0f},0);
@@ -314,34 +333,44 @@ static bool posDepan(int t,float jauh,V3& p,float& arah){
     for(int i=0;i<BALAP;++i)if(balapHidup(i)&&jarak2(p,posisi(mobil[i]))<200.0f*200.0f)return false;
     return true;
 }
-// Parkir menyerong di kiri/kanan jalan, diam sampai pembalap mendekat.
-static void parkirSiaga(int j,const V3& p,float arah){
-    const int v=mobil[BALAP+j];
-    call<CLEAR_PED_TASKS>(sopir[BALAP+j]);
-    call<SET_ENTITY_COORDS>(v,bits(p.x+(j%3-1)*4.0f),bits(p.y+(j%3-1)*2.0f),bits(p.z+0.5f),0,0,0,0);
-    call<SET_ENTITY_HEADING>(v,bits(arah+(j%2?55.0f:-55.0f)));
-    call<FREEZE_ENTITY_POSITION>(v,1);
-    siaga[j]=true;
+static void hapusUnit(int j){
+    const int c=BALAP+j;
+    hapusBlip(blip[c]);
+    if(ada(penembak[j]))call<DELETE_ENTITY>(ptr(&penembak[j]));
+    if(ada(sopir[c]))call<DELETE_ENTITY>(ptr(&sopir[c]));
+    if(ada(mobil[c]))call<DELETE_ENTITY>(ptr(&mobil[c]));
+    penembak[j]=sopir[c]=mobil[c]=0;siaga[j]=false;sasaran[j]=-1;
 }
-// 3 unit per pos, sampai 18.
+// Satu pos = 3 unit melintang di jalan, jauh di depan, celah di tengah.
+// Unit dibuat di luar pandangan dan tidak pernah dipindah lagi.
 static void tambahPolisi(uint32_t now){
-    if(polisiMuncul>=POL||now<gelombangBerikut)return;
+    if(now<gelombangBerikut)return;
+    int g=-1;
+    for(int k=0;k<POL/3;++k)
+        if(!ada(mobil[BALAP+k*3])&&!ada(mobil[BALAP+k*3+1])&&!ada(mobil[BALAP+k*3+2])){g=k;break;}
+    if(g<0)return;
     const bool m1=muat(POLISI),m2=muat(SUV),m3=muat(MOTOR),m4=muat(COP);
     if(!m1||!m2||!m3||!m4)return;
     const int t=pilihBuron(now);V3 p;float arah;
-    if(t<0||!posDepan(t,350.0f,p,arah))return;
-    for(int q=0;q<3&&polisiMuncul<POL;++q){
-        const int j=polisiMuncul,i=BALAP+j;
-        mobil[i]=buatKendaraan(jenisPolisi(j),p,arah);
+    if(t<0||!posDepan(t,400.0f,p,arah))return;
+    static const float SAMPING[3]={-5.0f,5.0f,-10.0f};
+    V3 pos[3]={p,p,p};
+    for(int q=0;q<3;++q){
+        const int j=g*3+q,i=BALAP+j;
+        mobil[i]=buatKendaraan(jenisPolisi(j),pos[q],arah);
         if(!mobil[i])break;
+        if(q==0)for(int n=2;n>=0;--n)pos[n]=offset(mobil[i],SAMPING[n],0,-0.5f);
+        if(q==0)call<SET_ENTITY_COORDS>(mobil[i],bits(pos[0].x),bits(pos[0].y),bits(pos[0].z+0.5f),0,0,0,0);
+        call<SET_ENTITY_HEADING>(mobil[i],bits(arah+(q%2?-90.0f:90.0f)));
+        call<SET_VEHICLE_ON_GROUND_PROPERLY>(mobil[i]);
         sopir[i]=orang(mobil[i],COP,-1);kebal(sopir[i],1);
         call<SET_VEHICLE_SIREN>(mobil[i],1);
         call<MODIFY_VEHICLE_TOP_SPEED>(mobil[i],bits(65.0f));
         penembak[j]=j<14?orang(mobil[i],COP,1):0;senjata(penembak[j],PISTOL);
         blip[i]=int(call<ADD_BLIP_FOR_ENTITY>(mobil[i]));
         if(blip[i]){call<SET_BLIP_COLOUR>(blip[i],3);beriNama(blip[i],"Polisi");}
-        sasaran[j]=-1;pindah[i]=now;parkirSiaga(j,p,arah);
-        ++polisiMuncul;
+        sasaran[j]=-1;pindah[i]=now;siaga[j]=true;tertinggal[j]=0;
+        call<FREEZE_ENTITY_POSITION>(mobil[i],1);
     }
     gelombangBerikut=now+4000;
 }
@@ -358,8 +387,11 @@ static int terdepan(){
 }
 static void hentikanPolisi(){
     berhenti=true; hapusDuri(); bubarkanBlokir();
+    for(int i=0;i<BALAP;++i)if(mogokSampai[i]&&balapHidup(i)){
+        mogokSampai[i]=0;call<SET_VEHICLE_ENGINE_ON>(mobil[i],1,1,0);jalankan(i);
+    }
     for(int j=0;j<POL;++j){
-        const int c=BALAP+j; sumber[j]=0;
+        const int c=BALAP+j;
         if(ada(mobil[c]))call<FREEZE_ENTITY_POSITION>(mobil[c],0);
         if(ada(penembak[j]))call<CLEAR_PED_TASKS>(penembak[j]);
         if(!hidup(sopir[c]))continue;
@@ -371,38 +403,17 @@ static void hentikanPolisi(){
         const int t=terdepan();
         if(t>=0&&hidup(pilot[j]))call<TASK_HELI_CHASE>(pilot[j],sopir[t],bits((j%5-2)*150.0f),bits(-800.0f-(j/5)*150.0f),bits(150.0f));
     }
-    for(int i=0;i<BALAP;++i)sumber[i]=0;
 }
-static void bubarkanRegu(){
-    for(int k=0;k<3;++k){if(ada(polRegu[k]))call<SET_PED_AS_NO_LONGER_NEEDED>(ptr(&polRegu[k]));polRegu[k]=0;}
-    if(ada(regu))call<SET_VEHICLE_AS_NO_LONGER_NEEDED>(ptr(&regu));
-    regu=0;tersangka=-1;
-}
-// Satu mobil polisi datang, 3 polisi turun untuk menodong tersangka.
-static void datangkanRegu(int i,uint32_t now){
-    bubarkanRegu();
-    const V3 k=titikKeluar[i];
-    regu=buatKendaraan(POLISI,{k.x+7.0f,k.y+4.0f,k.z},90.0f);
-    if(!regu)return;
-    call<SET_VEHICLE_ON_GROUND_PROPERLY>(regu);call<SET_VEHICLE_SIREN>(regu,1);
-    for(int n=0;n<3;++n){
-        polRegu[n]=orang(regu,COP,n-1);
-        if(!polRegu[n])continue;
-        senjata(polRegu[n],SMG);
-        call<TASK_LEAVE_VEHICLE>(polRegu[n],regu,0);
-    }
-    tersangka=i;waktuRegu=now;reguBidik=false;
-}
+// Pembalap yang mogok total keluar mobil dan angkat tangan.
 static void adeganTangkap(uint32_t now){
     for(int i=0;i<BALAP;++i){
         if(status[i]!=1||!hidup(sopir[i]))continue;
         const uint32_t lama=now-waktuSerah[i];
         if(lama<2500)continue; // tunggu mobil benar-benar berhenti
-        if(!turunKeluar[i]){ // buka pintu dan keluar (ada animasinya)
+        if(!turunKeluar[i]){
             turunKeluar[i]=true;
             call<CLEAR_PED_TASKS>(sopir[i]);
-            call<TASK_LEAVE_VEHICLE>(sopir[i],mobil[i],256); // pintu dibiarkan terbuka
-            datangkanRegu(i,now);
+            call<TASK_LEAVE_VEHICLE>(sopir[i],mobil[i],256);
             continue;
         }
         const bool diDalam=ya(call<IS_PED_IN_ANY_VEHICLE>(sopir[i],0));
@@ -412,27 +423,22 @@ static void adeganTangkap(uint32_t now){
             call<CLEAR_PED_TASKS_IMMEDIATELY>(sopir[i]);
             call<SET_ENTITY_COORDS>(sopir[i],bits(k.x),bits(k.y),bits(k.z),0,0,0,0);
         }
-        status[i]=2;
+        status[i]=2; umumkan(i," TERTANGKAP!",now);
         call<TASK_HANDS_UP>(sopir[i],-1,0,-1,0);
-    }
-    if(tersangka>=0&&!reguBidik&&now-waktuRegu>2500){
-        for(int n=0;n<3;++n)if(hidup(polRegu[n]))call<TASK_AIM_GUN_AT_ENTITY>(polRegu[n],sopir[tersangka],-1,0);
-        reguBidik=true;
     }
 }
 static void singkirkan(int i,uint32_t now,bool ledak=false){
     if(ledak){
         kebal(mobil[i],0); call<SET_ENTITY_PROOFS>(mobil[i],0,0,0,0,0,0,0,0); call<EXPLODE_VEHICLE>(mobil[i],1,0);
-        status[i]=3; --sisaLedak;
+        status[i]=3; --sisaLedak; umumkan(i," MELEDAK!",now);
     }else{ // mobil gagal menyala: berhenti, lalu pengemudi keluar angkat tangan
         status[i]=1; waktuSerah[i]=now;
         call<SET_VEHICLE_FORWARD_SPEED>(mobil[i],bits(0.0f));
         call<SET_VEHICLE_HANDBRAKE>(mobil[i],1);
         call<SET_VEHICLE_ENGINE_ON>(mobil[i],0,1,1);
         call<SET_VEHICLE_UNDRIVEABLE>(mobil[i],1);
-        titikKeluar[i]=offset(mobil[i],-3.0f,0,0);
     }
-    --sisaElim; ledakTerakhir=now; buron=-1; hapusBlip(blip[i]);
+    --sisaElim; ledakTerakhir=now; buron=-1; mogokSampai[i]=0; hapusBlip(blip[i]);
     ledakBerikut=sisaElim>0&&int(now/7%sisaElim)<sisaLedak;
 }
 // Buronan dipilih acak, bukan urut nomor atau posisi.
@@ -452,7 +458,15 @@ static int terdekat(const V3& p,float& d){
     }
     return t;
 }
-// Pistol polisi, peluang kena 70%. Kena 1: satu ban depan pecah. Kena 3: mogok total.
+// Hanya satu ban depan per mobil.
+static void pecahBan(int i){
+    if(banPecah[i])return;
+    banPecah[i]=true;
+    call<SET_VEHICLE_TYRES_CAN_BURST>(mobil[i],1);
+    call<SET_VEHICLE_TYRE_BURST>(mobil[i],i%2,0,bits(1000.0f));
+    call<SET_VEHICLE_TYRES_CAN_BURST>(mobil[i],0);
+}
+// Pistol polisi, peluang kena 70%. Kena: satu ban pecah + mogok 3 detik. Kena 3x: mogok total.
 static void tembakPistol(int j,int t,uint32_t now){
     const int c=BALAP+j;
     const bool kenaKah=rnd(100)<70;
@@ -467,9 +481,9 @@ static void tembakPistol(int j,int t,uint32_t now){
         if(now-ledakTerakhir>=8000){singkirkan(t,now);return;}
         kena[t]=2;
     }
-    if(kena[t]==1)call<SET_VEHICLE_TYRE_BURST>(mobil[t],t%2,0,bits(1000.0f));
+    pecahBan(t);
     call<SET_VEHICLE_ENGINE_ON>(mobil[t],0,1,1); // mogok sebentar
-    mogokSementara=t;nyalaLagi=now+1800;
+    mogokSampai[t]=now+3000;
 }
 static void hapusDuri(){if(ada(duri))call<DELETE_ENTITY>(ptr(&duri));duri=0;}
 // Tiap frame: ban pecah kalau mobil melindas spike strip.
@@ -479,7 +493,7 @@ static void cekDuri(uint32_t now){
     const V3 d=posisi(duri);
     for(int i=0;i<BALAP;++i){
         if(!balapHidup(i)||jarak2(posisi(mobil[i]),d)>4.0f*4.0f)continue;
-        call<SET_VEHICLE_TYRE_BURST>(mobil[i],i%2,0,bits(1000.0f)); // satu ban saja
+        pecahBan(i);
         info("Spike strip kena! Ban pecah",now);
         hapusDuri();
         if(++kena[i]>=3){if(now-ledakTerakhir>=20000)singkirkan(i,now);else kena[i]=2;}
@@ -505,43 +519,39 @@ static void pasangRintangan(int t,uint32_t now){
     call<PLACE_OBJECT_ON_GROUND_PROPERLY>(duri);
     duriHabis=now+15000;rintangBerikut=now+45000;info("Polisi memasang spike strip di depan",now);
 }
-// Sasaran baru: belum diincar regu lain dan tidak sedang lolos.
-
-// Heli terdekat menembak roket. Mobil meledak saat roketnya sampai.
-
 static void kejar(uint32_t now){
     call<REQUEST_WEAPON_ASSET>(ROKET,31,0);call<REQUEST_WEAPON_ASSET>(PISTOL,31,0);
-    if(mogokSementara>=0&&now>=nyalaLagi){
-        if(balapHidup(mogokSementara)){
-            call<SET_VEHICLE_ENGINE_ON>(mobil[mogokSementara],1,1,0);
-            jalankan(mogokSementara);
-        }
-        mogokSementara=-1;
+    for(int i=0;i<BALAP;++i){
+        if(!mogokSampai[i]||now<mogokSampai[i])continue;
+        mogokSampai[i]=0;
+        if(balapHidup(i)){call<SET_VEHICLE_ENGINE_ON>(mobil[i],1,1,0);jalankan(i);}
     }
     const bool pistolSiap=ya(call<HAS_WEAPON_ASSET_LOADED>(PISTOL));
-    for(int j=0;j<polisiMuncul;++j){
+    for(int j=0;j<POL;++j){
         const int c=BALAP+j;
         if(!hidup(sopir[c])||!hidup(mobil[c]))continue;
-        float d;const int t=terdekat(posisi(mobil[c]),d);
+        const V3 u=posisi(mobil[c]);
+        float d;const int t=terdekat(u,d);
         if(t<0)return;
-        if(siaga[j]&&d<160.0f*160.0f){ // pembalap mendekat: mulai bergerak
+        if(siaga[j]&&d<35.0f*35.0f){ // pembalap sampai di blokade: mulai mengejar
             siaga[j]=false;sasaran[j]=-1;
             call<FREEZE_ENTITY_POSITION>(mobil[c],0);
-            call<SET_VEHICLE_ON_GROUND_PROPERLY>(mobil[c]);
         }
-        if(!siaga[j]&&sasaran[j]!=t){sasaran[j]=t;call<TASK_VEHICLE_CHASE>(sopir[c],sopir[t]);}
-        if(pistolSiap&&d<90.0f*90.0f&&now-tembakPol[j]>=3000&&balapHidup(t))tembakPistol(j,t,now);
-        // Tertinggal jauh di luar pandangan: ambil pos baru di depan.
-        V3 p;float arah;
-        if(!siaga[j]&&d>500.0f*500.0f&&now-pindah[c]>15000&&jarak2(posisi(mobil[c]),posisi(ped()))>350.0f*350.0f
-            &&posDepan(t,350.0f,p,arah)){pindah[c]=now;parkirSiaga(j,p,arah);}
+        if(!siaga[j]&&sasaran[j]!=t){sasaran[j]=t;call<TASK_VEHICLE_CHASE>(sopir[c],sopir[t]);
+            call<SET_TASK_VEHICLE_CHASE_IDEAL_PURSUIT_DISTANCE>(sopir[c],bits(30.0f));}
+        if(pistolSiap&&d<110.0f*110.0f&&now-tembakPol[j]>=3000&&balapHidup(t))tembakPistol(j,t,now);
+        // Tertinggal: setelah 5 detik dan tidak terlihat, unit dibubarkan. Penggantinya menunggu di depan.
+        const bool jauhKah=siaga[j]?(now-pindah[c]>60000&&d>450.0f*450.0f):d>220.0f*220.0f;
+        if(!jauhKah){tertinggal[j]=0;continue;}
+        if(!tertinggal[j])tertinggal[j]=now;
+        if(now-tertinggal[j]>5000&&jarak2(u,posisi(ped()))>200.0f*200.0f)hapusUnit(j);
     }
-    const bool roketSiap=ya(call<HAS_WEAPON_ASSET_LOADED>(ROKET));
-    for(int j=0;j<HP;++j){
-        if(roket[j]>=0){ // roket sampai; kena ke-3 meledak
-            const int t=roket[j];roket[j]=-1;
-            if(balapHidup(t)&&++kenaRoket[t]>=3&&sisaLedak>0&&now-ledakRoket>=5000){ledakRoket=now;singkirkan(t,now,true);}
-        }
+    // Roket yang sudah meluncur sampai: mobil meledak.
+    if(roketSasaran>=0&&now>=roketKena){
+        const int t=roketSasaran;roketSasaran=-1;
+        if(balapHidup(t)&&sisaLedak>0)singkirkan(t,now,true);
+    }
+    for(int j=0;j<HP;++j){ // 8 heli ikut mengejar
         if(!hidup(heli[j])||!hidup(pilot[j]))continue;
         float d;const int t=terdekat(posisi(heli[j]),d);
         if(t<0)return;
@@ -549,24 +559,42 @@ static void kejar(uint32_t now){
             bidik[j]=t;
             call<TASK_HELI_CHASE>(pilot[j],sopir[t],bits((j%4)*16.0f-24.0f),bits(-15.0f-(j/4)*20.0f),bits(35.0f+j*5.0f));
         }
-        if(!roketSiap||now-mulai<20000||now-tembakHeli[j]<5000||d>350.0f*350.0f||!hidup(gunner[j]))continue;
-        const V3 a=offset(heli[j],0,6.0f,-2.0f),b=posisi(mobil[t]);
-        call<SHOOT_SINGLE_BULLET_BETWEEN_COORDS>(bits(a.x),bits(a.y),bits(a.z),bits(b.x),bits(b.y),bits(b.z),
-            0,1,ROKET,gunner[j],1,0,bits(250.0f));
-        tembakHeli[j]=now;roket[j]=t;
+    }
+    // Heli 1-3 membawa basoka: jarak antar tembakan 10 detik, tiap heli reload 15 detik.
+    if(ya(call<HAS_WEAPON_ASSET_LOADED>(ROKET))&&sisaLedak>0&&roketSasaran<0&&now-roketTerakhir>=10000){
+        for(int n=0;n<3;++n){
+            const int k=(giliran+n)%3;
+            if(now-roketHeli[k]<15000||!hidup(heli[k])||!hidup(gunner[k]))continue;
+            float d;const int t=terdekat(posisi(heli[k]),d);
+            if(t<0||d>350.0f*350.0f||t==pulsaSasaran)continue;
+            const V3 a=offset(heli[k],0,6.0f,-2.0f),b=posisi(mobil[t]);
+            call<SHOOT_SINGLE_BULLET_BETWEEN_COORDS>(bits(a.x),bits(a.y),bits(a.z),bits(b.x),bits(b.y),bits(b.z),
+                0,1,ROKET,gunner[k],1,0,bits(250.0f));
+            roketHeli[k]=roketTerakhir=now;roketSasaran=t;roketKena=now+1000;giliran=k+1;
+            break;
+        }
+    }
+    if(pulsaSasaran<0&&sisaLedak>0&&now-pulsaTerakhir>=30000&&hidup(heli[3])){
+        float d;const int t=terdekat(posisi(heli[3]),d);
+        if(t>=0&&d<350.0f*350.0f&&t!=roketSasaran){
+            pulsaSasaran=t;pulsaKena=now+1500;pulsaTerakhir=now;
+        }
     }
     const int depan=pilihBuron(now);
     if(depan>=0&&now>=rintangBerikut)pasangRintangan(depan,now);
 }
-static void gambarSinar(){
-    for(int i=0;i<BALAP&&cek<sinarSampai;++i){
-        if(!sumber[i]||!hidup(sumber[i])||!hidup(mobil[i]))continue;
-        const V3 a=posisi(sumber[i]),b=posisi(mobil[i]);
-        call<DRAW_LINE>(bits(a.x),bits(a.y),bits(a.z),bits(b.x),bits(b.y),bits(b.z),60,160,255,255);
-    }
-}
 
 // Bandar taruhan berdiri di bendera start.
+static void gambarPulsa(uint32_t now){
+    const int t=pulsaSasaran;
+    if(t<0)return;
+    if(!balapHidup(t)||!hidup(heli[3])||berhenti){pulsaSasaran=-1;return;}
+    if(now>=pulsaKena){pulsaSasaran=-1; if(sisaLedak>0)singkirkan(t,now,true); return;}
+    const V3 a=offset(heli[3],0,3.0f,-1.5f),b=posisi(mobil[t]);
+    for(int n=-1;n<=1;++n)
+        call<DRAW_LINE>(bits(a.x+n*0.15f),bits(a.y),bits(a.z),bits(b.x+n*0.15f),bits(b.y),bits(b.z),120,255,120,255);
+    call<DRAW_LIGHT_WITH_RANGE>(bits(b.x),bits(b.y),bits(b.z+1.0f),120,255,120,bits(8.0f),bits(6.0f));
+}
 static void rawatBandar(const V3& v){
     const float dx=v.x-RUTE[0][0],dy=v.y-RUTE[0][1],d=dx*dx+dy*dy;
     if(ada(bandar)){
@@ -585,7 +613,7 @@ static void rawatBandar(const V3& v){
     if(tanda){call<SET_BLIP_SPRITE>(tanda,38);call<SET_BLIP_COLOUR>(tanda,5);beriNama(tanda,"Start / Finis Balap Liar");}
 }
 static void kontrol(uint32_t now){
-    const int p=ped(); if(!p)return;
+    const int p=ped(); if(!p||adegan)return;
     const bool dekat=fase==SANTAI&&ada(bandar)&&jarak2(posisi(p),posisi(bandar))<8.0f*8.0f;
     if(fase==SANTAI&&!dekat)return;
     // D-pad: atas, bawah, kiri, kanan. Fungsi bawaan game dimatikan.
@@ -643,22 +671,6 @@ static void hitungMundur(uint32_t now){
 }
 
 static bool init(){return engine==1611||engine==1730;}
-// Animasi setelah ada pemenang: sampai 6 pembalap digiring ke bus tahanan.
-static void angkutTahanan(){
-    turun();
-    van=buatKendaraan(VAN,offset(bandar,6.0f,14.0f,0),0);
-    if(!van)return;
-    sopirVan=orang(van,COP,-1);
-    int kursi=0;
-    for(int i=0;i<BALAP&&kursi<6;++i){
-        if(status[i]!=1&&status[i]!=2)continue;
-        if(!hidup(sopir[i]))continue;
-        const V3 p=offset(bandar,3.0f+kursi*1.2f,4.0f,0);
-        call<CLEAR_PED_TASKS>(sopir[i]);
-        call<SET_ENTITY_COORDS>(sopir[i],bits(p.x),bits(p.y),bits(p.z),0,0,0,0);
-        call<TASK_ENTER_VEHICLE>(sopir[i],van,20000,kursi++,bits(1.0f),1,0);
-    }
-}
 // 4 kolom ke samping, 5 baris ke belakang. Jarak 6,5 m x 9 m.
 static V3 slot(int i){return {SITA[0]+(i%4)*6.5f-9.75f,SITA[1]+(i/4)*9.0f-18.0f,SITA[2]+0.5f};}
 // Mobil sitaan dan bangkai asli dipindah ke lot, kerusakannya ikut.
@@ -678,15 +690,102 @@ static void sita(int i){
     kebal(v,1);
     lelang[i]=v;diam[i]=true;mobil[i]=0; // tidak ikut dilepas
 }
-static void balapan(uint32_t now){
-    if(menangPada){ // pemenang menepi, lalu adegan penangkapan
-        adeganTangkap(now);
-        if(now-menangPada>6000&&!van)angkutTahanan();
-        if(now-menangPada>26000&&hidup(sopirVan))call<TASK_VEHICLE_DRIVE_WANDER>(sopirVan,van,bits(15.0f),786603);
-        if(now-menangPada>33000){
-            for(int i=0;i<BALAP;++i)if(status[i]){stok[i]=status[i]==3?2:1;sita(i);}
-            lepas();berikut=now+60000;
+// ---------- Hukuman mati di gurun ----------
+static void bersihkanAdegan(){
+    for(int k=0;k<BALAP;++k){if(ada(terpidana[k]))call<DELETE_ENTITY>(ptr(&terpidana[k]));terpidana[k]=0;}
+    for(int k=0;k<ALGOJO;++k){if(ada(algojo[k]))call<DELETE_ENTITY>(ptr(&algojo[k]));algojo[k]=0;}
+    if(adegan>=2){ // pemain dikembalikan ke posisi semula
+        const int p=ped();
+        if(p){
+            call<FREEZE_ENTITY_POSITION>(p,0);
+            call<SET_ENTITY_COORDS>(p,bits(asalAdegan.x),bits(asalAdegan.y),bits(asalAdegan.z),0,0,0,0);
+            if(ada(mobilAdegan))call<SET_PED_INTO_VEHICLE>(p,mobilAdegan,-1);
+            kebal(p,0);
         }
+    }
+    if(adegan)call<DO_SCREEN_FADE_IN>(800);
+    adegan=0;nTerpidana=0;mobilAdegan=0;
+}
+static int orangGurun(uint32_t model,float x,float y,float z,float arah){
+    const int o=int(call<CREATE_PED>(4,model,bits(x),bits(y),bits(z),bits(arah),0,0));
+    if(o)call<SET_BLOCKING_OF_NON_TEMPORARY_EVENTS>(o,1);
+    return o;
+}
+// true kalau adegan sudah selesai.
+static bool adeganHukum(uint32_t now){
+    const uint32_t lama=now-waktuAdegan;
+    if(!adegan){
+        for(int i=0;i<BALAP;++i)if(!status[i]&&ada(mobil[i])){ // mobil juara berhenti & diam di tempat
+            call<SET_VEHICLE_FORWARD_SPEED>(mobil[i],bits(0.0f));
+            call<FREEZE_ENTITY_POSITION>(mobil[i],1);
+        }
+        nTerpidana=0;
+        for(int i=0;i<BALAP;++i)if(status[i]==1||status[i]==2){
+            ++nTerpidana;
+            if(ada(sopir[i]))call<DELETE_ENTITY>(ptr(&sopir[i]));
+            sopir[i]=0;
+        }
+        if(!nTerpidana)return true;
+        turun();
+        call<DO_SCREEN_FADE_OUT>(800);
+        adegan=1;waktuAdegan=now;
+    }else if(adegan==1&&lama>=1000){
+        const int p=ped();if(!p)return false;
+        asalAdegan=posisi(p);
+        mobilAdegan=ya(call<IS_PED_IN_ANY_VEHICLE>(p,0))?int(call<GET_VEHICLE_PED_IS_IN>(p,0)):0;
+        kebal(p,1);
+        call<SET_ENTITY_COORDS>(p,bits(GURUN[0]),bits(GURUN[1]-17.0f),bits(GURUN[2]+1.0f),0,0,0,0);
+        call<SET_ENTITY_HEADING>(p,bits(0.0f));
+        call<FREEZE_ENTITY_POSITION>(p,1);
+        adegan=2;waktuAdegan=now;
+    }else if(adegan==2){
+        call<REQUEST_COLLISION_AT_COORD>(bits(GURUN[0]),bits(GURUN[1]),bits(GURUN[2]));
+        const bool m1=muat(SOPIR),m2=muat(COP);
+        static float z; z=0;
+        const bool tanah=ya(call<GET_GROUND_Z_FOR_3D_COORD>(bits(GURUN[0]),bits(GURUN[1]),bits(GURUN[2]+10.0f),ptr(&z),0));
+        if(lama<2000||((!m1||!m2||!tanah)&&lama<10000))return false;
+        if(!tanah)z=GURUN[2];
+        for(int k=0;k<nTerpidana;++k){ // berbaris, menghadap regu
+            terpidana[k]=orangGurun(SOPIR,GURUN[0]+(k-(nTerpidana-1)*0.5f)*1.6f,GURUN[1],z,180.0f);
+            if(terpidana[k])call<TASK_HANDS_UP>(terpidana[k],-1,0,-1,0);
+        }
+        for(int k=0;k<ALGOJO;++k){
+            algojo[k]=orangGurun(COP,GURUN[0]+(k-(ALGOJO-1)*0.5f)*3.0f,GURUN[1]-10.0f,z,0.0f);
+            senjata(algojo[k],SENAPAN);
+        }
+        const int p=ped();if(p)call<FREEZE_ENTITY_POSITION>(p,0);
+        call<DO_SCREEN_FADE_IN>(1500);
+        info("Hukuman mati para pembalap",now);
+        adegan=3;waktuAdegan=now;
+    }else if(adegan==3&&lama>=6000){
+        for(int k=0;k<ALGOJO;++k){
+            const int sasar=terpidana[k*nTerpidana/ALGOJO];
+            if(hidup(algojo[k])&&hidup(sasar))call<TASK_SHOOT_AT_ENTITY>(algojo[k],sasar,4000,POLA);
+        }
+        adegan=4;waktuAdegan=now;
+    }else if(adegan==4&&lama>=2000){
+        for(int k=0;k<nTerpidana;++k)if(ada(terpidana[k])){kebal(terpidana[k],0);call<SET_ENTITY_HEALTH>(terpidana[k],0,0);}
+        adegan=5;waktuAdegan=now;
+    }else if(adegan==5&&lama>=6000){
+        call<DO_SCREEN_FADE_OUT>(800);
+        adegan=6;waktuAdegan=now;
+    }else if(adegan==6&&lama>=1000){
+        bersihkanAdegan();
+        return true;
+    }
+    return false;
+}
+static void balapan(uint32_t now){
+    if(menangPada){ // 5 detik bertahan sudah lewat: hukuman di gurun
+        if(!adeganHukum(now))return;
+        for(int i=0;i<BALAP;++i){
+            if(status[i]){stok[i]=status[i]==3?2:1;sita(i);}
+            else if(ada(mobil[i])){ // mobil juara ditinggal di tempat, sopirnya hilang
+                mobilJuara=mobil[i];mobil[i]=0;hapusBlip(blip[i]);
+                call<FREEZE_ENTITY_POSITION>(mobilJuara,1);
+            }
+        }
+        lepas();berikut=now+60000; // lepas() menghapus semua sopir
         return;
     }
     if(!polisiJalan&&now-mulai>=10000)mulaiKejar(now);
@@ -709,8 +808,6 @@ static void balapan(uint32_t now){
         if(akhir==jagoan){ubahUang(HADIAH);info("Jagoanmu menang! Kamu dapat $25000",now);}
         else info("Jagoanmu kalah. Taruhan hangus",now);
         if(blip[akhir])call<SET_BLIP_COLOUR>(blip[akhir],2);
-        const V3 tepi=offset(mobil[akhir],6.0f,30.0f,0); // menepi
-        call<TASK_VEHICLE_DRIVE_TO_COORD_LONGRANGE>(sopir[akhir],mobil[akhir],bits(tepi.x),bits(tepi.y),bits(tepi.z),bits(6.0f),786603,bits(3.0f));
         return;
     }
     if(!sisa||now-mulai>2700000){
@@ -930,19 +1027,23 @@ static void lelangTick(uint32_t now){
 }
 static void tick(uint32_t now){
     kontrol(now); // tiap frame
-    if(fase!=SANTAI)daftarNama();
-    if(fase==HITUNG||fase==BALAPAN){hitungMundur(now);gambarSinar();}
+    if(fase!=SANTAI&&!adegan)daftarNama();
+    if(fase==HITUNG||fase==BALAPAN)hitungMundur(now);
     if(fase==BALAPAN)cekDuri(now);
     if(fase==SANTAI){sitaTick();lelangTick(now);}
+    if(fase==BALAPAN)gambarPulsa(now);
+    gambarKabar(now);
     if(now<pesanSampai)tulis(pesan,0.3f,0.22f,0.5f,255,220,0);
     if(now-cek<1000)return;
     cek=now;
     const int p=ped(); if(!p)return;
     rawatTanda();
+    if(ada(mobilJuara)&&jarak2(posisi(p),posisi(mobilJuara))<100.0f*100.0f)call<FREEZE_ENTITY_POSITION>(mobilJuara,0);
     rawatBandar(posisi(p));
     if(fase==BALAPAN)balapan(now);
 }
-D4_PLUGIN_V2(init,tick,0,SET_VEHICLE_MOD_KIT,SET_VEHICLE_WHEEL_TYPE,GET_NUM_VEHICLE_MODS,SET_VEHICLE_MOD,TOGGLE_VEHICLE_MOD,
+D4_PLUGIN_V2(init,tick,0,GET_VEHICLE_LIVERY_COUNT,SET_VEHICLE_LIVERY,SET_TEXT_CENTRE,SET_TASK_VEHICLE_CHASE_IDEAL_PURSUIT_DISTANCE,DRAW_LINE,DRAW_LIGHT_WITH_RANGE,
+    SET_VEHICLE_MOD_KIT,SET_VEHICLE_WHEEL_TYPE,GET_NUM_VEHICLE_MODS,SET_VEHICLE_MOD,TOGGLE_VEHICLE_MOD,
     SET_VEHICLE_COLOURS,SET_VEHICLE_NEON_ENABLED,SET_VEHICLE_NEON_COLOUR,SHOOT_SINGLE_BULLET_BETWEEN_COORDS,REQUEST_WEAPON_ASSET,HAS_WEAPON_ASSET_LOADED,SET_VEHICLE_UNDRIVEABLE,
     
     GET_ENTITY_COORDS,DOES_ENTITY_EXIST,IS_ENTITY_DEAD,REQUEST_MODEL,HAS_MODEL_LOADED,
@@ -958,6 +1059,7 @@ D4_PLUGIN_V2(init,tick,0,SET_VEHICLE_MOD_KIT,SET_VEHICLE_WHEEL_TYPE,GET_NUM_VEHI
     CLEAR_PED_TASKS,TASK_VEHICLE_DRIVE_WANDER,TASK_HELI_CHASE,TASK_LEAVE_VEHICLE,CLEAR_PED_TASKS_IMMEDIATELY,
     TASK_HANDS_UP,TASK_AIM_GUN_AT_ENTITY,EXPLODE_VEHICLE,SET_VEHICLE_FORWARD_SPEED,SET_VEHICLE_HANDBRAKE,
     SET_ENTITY_ROTATION,TASK_VEHICLE_CHASE,SET_ENTITY_HEADING,SET_VEHICLE_ENGINE_HEALTH,START_ENTITY_FIRE,
-    DRAW_LINE,CREATE_PED,DISABLE_CONTROL_ACTION,IS_DISABLED_CONTROL_JUST_PRESSED,TASK_START_SCENARIO_IN_PLACE,
+    CREATE_PED,SET_VEHICLE_TYRES_CAN_BURST,SET_VEHICLE_EXTRA_COLOURS,SET_VEHICLE_WINDOW_TINT,
+    DO_SCREEN_FADE_OUT,DO_SCREEN_FADE_IN,REQUEST_COLLISION_AT_COORD,TASK_SHOOT_AT_ENTITY,SET_ENTITY_HEALTH,DISABLE_CONTROL_ACTION,IS_DISABLED_CONTROL_JUST_PRESSED,TASK_START_SCENARIO_IN_PLACE,
     TASK_ENTER_VEHICLE,SET_PED_RANDOM_COMPONENT_VARIATION,SET_VEHICLE_DOORS_LOCKED,SET_VEHICLE_DAMAGE,
     DELETE_ENTITY,ATTACH_ENTITY_TO_ENTITY,DETACH_ENTITY,PLAY_PED_AMBIENT_SPEECH_NATIVE,GET_GROUND_Z_FOR_3D_COORD,SET_ENTITY_PROOFS,SET_VEHICLE_DOORS_SHUT,CREATE_OBJECT,PLACE_OBJECT_ON_GROUND_PROPERLY,SET_VEHICLE_TYRE_BURST,PLAYER_PED_ID)
