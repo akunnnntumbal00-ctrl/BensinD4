@@ -1,5 +1,6 @@
 // BalapD4 - 20 supercar, bertahan sampai tersisa satu, plus taruhan dan lelang.
 #include "d4.hpp"
+#include <stdio.h>
 using namespace d4;
 
 static constexpr uint32_t joaat(const char* s){
@@ -2061,6 +2062,16 @@ static void cekCheckpoint(int i,uint32_t now){
     radius=radius<30.0f?30.0f:radius>300.0f?300.0f:radius;
     float batas=0.5f*masuk; batas=batas<radius?radius:batas>800.0f?800.0f:batas;
     if(pakaiRekaman()){radius=30.0f;batas=80.0f;} // ikuti titik buatan dengan ketat
+    if(pakaiRekaman()){ // rute buatan: titik 1, 2, 3 ... tidak boleh dilompati
+        if(d<35.0f){gagal[i]=0;lanjutCheckpoint(i,now);return;}
+        if(mogokSampai[i]){majuSejak[i]=jejakSejak[i]=0;return;}
+        if(!majuSejak[i]||d<jarakBaik[i]-25.0f){jarakBaik[i]=d;majuSejak[i]=now;return;}
+        if(now-majuSejak[i]<12000)return;
+        majuSejak[i]=now; ++gagal[i];
+        if(gagal[i]>=6){gagal[i]=0;lanjutCheckpoint(i,now);return;} // titik benar-benar tak bisa dicapai
+        if(!selamatkan(i,gagal[i]>=2))jalankan(i);
+        return;
+    }
     if(d<radius||(d<batas&&(m.x-c[0])*(c[0]-b[0])+(m.y-c[1])*(c[1]-b[1])>0)){gagal[i]=0;lanjutCheckpoint(i,now);return;}
     if(mogokSampai[i]){majuSejak[i]=jejakSejak[i]=0;return;}
     // Titik tujuan sudah di belakang: jangan putar balik, lanjut ke titik berikutnya.
@@ -2357,14 +2368,48 @@ static void lindungiPemain(){
 // Rute buatan sendiri: titik dipasang satu per satu, tampil kuning di peta.
 static int blipTitik[MAKS_REKAM];
 // Garis GPS kuning (warna HUD 12).
-static void titikGaris(float x,float y,float z){call<ADD_POINT_TO_GPS_MULTI_ROUTE>(bits(x),bits(y),bits(z));}
+static void titikGaris(float x,float y,float z){call<ADD_POINT_TO_GPS_CUSTOM_ROUTE>(bits(x),bits(y),bits(z));}
+static void hapusGaris(){call<SET_GPS_CUSTOM_ROUTE_RENDER>(0,18,30);call<CLEAR_GPS_CUSTOM_ROUTE>();}
+// Garis "custom": digambar lurus antar titik, jadi tidak terpotong walau titiknya banyak.
 static void gambarRute(){
-    call<SET_GPS_MULTI_ROUTE_RENDER>(0);call<CLEAR_GPS_MULTI_ROUTE>();
+    hapusGaris();
     if(!nRekam||(!merekam&&nRekam<2))return;
-    call<START_GPS_MULTI_ROUTE>(12,0,1);
-    for(int k=0;k<nRekam;++k)titikGaris(rekam[k].x,rekam[k].y,rekam[k].z);
-    if(!merekam&&nRekam>=3)titikGaris(rekam[0].x,rekam[0].y,rekam[0].z); // tutup lingkaran
-    call<SET_GPS_MULTI_ROUTE_RENDER>(1);
+    call<START_GPS_CUSTOM_ROUTE>(12,1,0);
+    for(int k=0;k<nRekam;++k)call<ADD_POINT_TO_GPS_CUSTOM_ROUTE>(bits(rekam[k].x),bits(rekam[k].y),bits(rekam[k].z));
+    if(!merekam&&nRekam>=3)call<ADD_POINT_TO_GPS_CUSTOM_ROUTE>(bits(rekam[0].x),bits(rekam[0].y),bits(rekam[0].z)); // tutup lingkaran
+    call<SET_GPS_CUSTOM_ROUTE_RENDER>(1,18,30);
+}
+// 5 slot peta, disimpan di penyimpanan aplikasi game.
+static const int SLOT=5; static int slotPeta=0,isiSlot[SLOT]; static bool pilihSlot=false;
+static const char* berkasRute(int k){
+    static char jalur[200],pkg[128];
+    if(!pkg[0]){
+        FILE* f=fopen("/proc/self/cmdline","rb");
+        if(f){size_t n=fread(pkg,1,sizeof(pkg)-1,f);pkg[n]=0;fclose(f);}
+        for(char* c=pkg;*c;++c)if(*c==':'){*c=0;break;}
+    }
+    snprintf(jalur,sizeof jalur,"/data/data/%s/files/d4_peta%d.bin",pkg,k+1);
+    return jalur;
+}
+static bool simpanRute(){
+    FILE* f=fopen(berkasRute(slotPeta),"wb"); if(!f)return false;
+    const int kepala[2]={0x44345231,nRekam};
+    bool ok=fwrite(kepala,sizeof(int),2,f)==2&&fwrite(rekam,sizeof(rekam[0]),nRekam,f)==size_t(nRekam);
+    return fclose(f)==0&&ok;
+}
+// Jumlah titik di slot k; kalau muat=true, titiknya dibaca ke editor.
+static int bacaSlot(int k,bool muat){
+    FILE* f=fopen(berkasRute(k),"rb"); if(!f)return 0;
+    int kepala[2]={0,0},n=0;
+    if(fread(kepala,sizeof(int),2,f)==2&&kepala[0]==0x44345231&&kepala[1]>0&&kepala[1]<=MAKS_REKAM)n=kepala[1];
+    if(muat&&n&&fread(rekam,sizeof(rekam[0]),n,f)!=size_t(n))n=0;
+    fclose(f); return n;
+}
+static void pinTitik(int k){
+    const int b=int(call<ADD_BLIP_FOR_COORD>(bits(rekam[k].x),bits(rekam[k].y),bits(rekam[k].z)));
+    if(b){call<SET_BLIP_SPRITE>(b,162);call<SET_BLIP_COLOUR>(b,5);
+          call<SHOW_NUMBER_ON_BLIP>(b,k+1);beriNama(b,"Titik Balapan");}
+    blipTitik[k]=b;
 }
 // Game memotong/menghapus garis GPS saat dilewati, jadi digambar ulang tiap detik.
 // Setelah balapan berakhir garis dihapus; muncul lagi saat balapan berikutnya.
@@ -2372,7 +2417,7 @@ static void rawatGaris(uint32_t now){
     static uint32_t lalu=0; static bool tampil=true,tadiBalap=false; static int nLama=0;
     const bool balap=fase==HITUNG||fase==BALAPAN;
     if(merekam||nRekam!=nLama||balap)tampil=true;
-    else if(tadiBalap){tampil=false;call<SET_GPS_MULTI_ROUTE_RENDER>(0);call<CLEAR_GPS_MULTI_ROUTE>();}
+    else if(tadiBalap){tampil=false;hapusGaris();}
     tadiBalap=balap;nLama=nRekam;
     if(tampil&&now-lalu>=1000){lalu=now;gambarRute();}
 }
@@ -2385,10 +2430,7 @@ static void tambahTitik(uint32_t now){
     V3 v={c.x,c.y,nRekam?rekam[nRekam-1].z:posisi(ped()).z},q;float arah;
     if(titikJalan(v,q,arah)&&(q.x-v.x)*(q.x-v.x)+(q.y-v.y)*(q.y-v.y)<80.0f*80.0f)v=q;
     call<SET_WAYPOINT_OFF>();
-    const int b=int(call<ADD_BLIP_FOR_COORD>(bits(v.x),bits(v.y),bits(v.z)));
-    if(b){call<SET_BLIP_SPRITE>(b,162);call<SET_BLIP_COLOUR>(b,5);
-          call<SHOW_NUMBER_ON_BLIP>(b,nRekam+1);beriNama(b,"Titik Balapan");}
-    blipTitik[nRekam]=b;rekam[nRekam++]={v.x,v.y,v.z};
+    rekam[nRekam]={v.x,v.y,v.z};pinTitik(nRekam);++nRekam;
     gambarRute();
 }
 static bool tekan(int c){return ya(call<IS_DISABLED_CONTROL_JUST_PRESSED>(0,c));}
@@ -2404,18 +2446,45 @@ static void rekamRute(uint32_t now){
         if(!ya(call<IS_DISABLED_CONTROL_PRESSED>(0,27))){tahanSejak=0;return;}
         if(!tahanSejak)tahanSejak=now;
         if(now-tahanSejak<1500)return;
-        tahanSejak=tahanA=0; // rute baru: titik lama dibuang
+        tahanSejak=tahanA=0; // titik lama tetap ada, bisa dilanjutkan
+        merekam=pilihSlot=true;ruteAktif=0;selesaiSampai=0;
+        for(int k=0;k<SLOT;++k)isiSlot[k]=bacaSlot(k,false);
+        return;
+    }
+    if(pilihSlot){
+        const int T[4]={27,19,47,51}; for(int c:T)call<DISABLE_CONTROL_ACTION>(0,c,1);
+        if(tekan(27))slotPeta=(slotPeta+SLOT-1)%SLOT;
+        if(tekan(19))slotPeta=(slotPeta+1)%SLOT;
+        tulis("PETA SAYA",0.35f,0.16f,0.48f,255,220,0);
+        tulis("Atas/bawah: pilih. Kanan: buka. Kiri: batal",0.30f,0.21f,0.34f,255,255,255);
+        for(int k=0;k<SLOT;++k){
+            static char b[SLOT][48];
+            if(isiSlot[k])sambung(sambungAngka(sambung(sambungAngka(sambung(b[k],"Peta "),k+1),"  ("),isiSlot[k])," titik)");
+            else sambung(sambungAngka(sambung(b[k],"Peta "),k+1),"  (kosong)");
+            tulis(b[k],0.35f,0.27f+k*0.045f,0.4f,255,k==slotPeta?220:255,k==slotPeta?0:255);
+        }
+        tulis(">",0.32f,0.27f+slotPeta*0.045f,0.4f,255,220,0);
+        if(tekan(47)){merekam=pilihSlot=false;gambarRute();return;}
+        if(!tekan(51))return;
+        pilihSlot=false;
         for(int k=0;k<nRekam;++k)hapusBlip(blipTitik[k]);
-        merekam=true;nRekam=0;ruteAktif=0;selesaiSampai=0;gambarRute();
+        nRekam=bacaSlot(slotPeta,true);
+        for(int k=0;k<nRekam;++k)pinTitik(k);
+        gambarRute();
         return;
     }
     for(int c=201;c<=203;++c)call<DISABLE_CONTROL_ACTION>(0,c,1);
     static char t[64];
     sambungAngka(sambung(t,"BUAT RUTE. Titik: "),nRekam);
     tulis(t,0.35f,0.07f,0.45f,255,220,0);
-    tulis("Buka peta, pasang waypoint. B: pin. X: hapus. Tahan A: selesai",0.22f,0.11f,0.35f,255,255,255);
+    tulis("Buka peta, pasang waypoint. B: pin. X: hapus (tahan: semua). Tahan A: simpan ke slot ini",0.22f,0.11f,0.35f,255,255,255);
     if(tekan(202))tambahTitik(now);
     if(nRekam&&tekan(203)){hapusBlip(blipTitik[--nRekam]);gambarRute();}
+    static uint32_t tahanX=0; // tahan X 2 detik: hapus semua
+    if(ya(call<IS_DISABLED_CONTROL_PRESSED>(0,203))){
+        if(!tahanX)tahanX=now;
+        if(nRekam&&now-tahanX>=2000){for(int k=0;k<nRekam;++k)hapusBlip(blipTitik[k]);nRekam=0;gambarRute();}
+    }else tahanX=0;
     // A ditahan, supaya tekan A di peta tidak ikut menutup editor.
     if(!ya(call<IS_DISABLED_CONTROL_PRESSED>(0,201))){tahanA=0;return;}
     if(!tahanA)tahanA=now;
@@ -2423,8 +2492,9 @@ static void rekamRute(uint32_t now){
     merekam=false;
     if(nRekam<3){
         for(int k=0;k<nRekam;++k)hapusBlip(blipTitik[k]);
-        nRekam=0;info("Minimal 3 titik, dibatalkan",now);
-    }else selesaiSampai=now+3000;
+        nRekam=0;info("Minimal 3 titik, tidak disimpan",now);
+    }else if(simpanRute()){selesaiSampai=now+3000;info("Peta tersimpan",now);}
+    else info("Gagal menyimpan peta",now);
     gambarRute();
     if(ada(bandar)){call<SET_PED_AS_NO_LONGER_NEEDED>(ptr(&bandar));bandar=0;}
     hapusBlip(tanda);
@@ -2483,4 +2553,4 @@ D4_PLUGIN_V2(init,tick,0,HAS_COLLISION_LOADED_AROUND_ENTITY,GET_VEHICLE_LIVERY_C
     SET_ENTITY_NO_COLLISION_ENTITY,IS_POINT_ON_ROAD,GET_NTH_CLOSEST_VEHICLE_NODE_FAVOUR_DIRECTION,IS_ENTITY_ON_SCREEN,PLAYER_PED_ID,
     GET_FIRST_BLIP_INFO_ID,GET_BLIP_INFO_ID_COORD,GET_ENTITY_BONE_INDEX_BY_NAME,GET_WORLD_POSITION_OF_ENTITY_BONE,GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS,
     PLAYER_ID,SET_POLICE_IGNORE_PLAYER,SET_MAX_WANTED_LEVEL,CLEAR_PLAYER_WANTED_LEVEL,
-    SET_WAYPOINT_OFF,SHOW_NUMBER_ON_BLIP,START_GPS_MULTI_ROUTE,ADD_POINT_TO_GPS_MULTI_ROUTE,SET_GPS_MULTI_ROUTE_RENDER,CLEAR_GPS_MULTI_ROUTE)
+    SET_WAYPOINT_OFF,SHOW_NUMBER_ON_BLIP,START_GPS_CUSTOM_ROUTE,ADD_POINT_TO_GPS_CUSTOM_ROUTE,SET_GPS_CUSTOM_ROUTE_RENDER,CLEAR_GPS_CUSTOM_ROUTE)
