@@ -602,7 +602,12 @@ static street_races_data::Vec3 KELILING[]={
     {-700,-1750,29},{-700,-1150,11},{-1150,-700,11},                        // naik ke Del Perro
     {-1750,-590,11},{-2200,-350,13}};                                       // kembali ke start
 static int ruteAktif=0;
+static const int MAKS_REKAM=100;
+static street_races_data::Vec3 rekam[MAKS_REKAM];
+static int nRekam=0; static bool merekam=false;
+static bool pakaiRekaman(){return !ruteAktif&&!merekam&&nRekam>=3;}
 static street_races_data::RaceRoute ruteTerpilih(){
+    if(pakaiRekaman())return {"Rute Rekaman",0,rekam[0],rekam,unsigned(nRekam)};
     if(!ruteAktif)return {"Keliling Map (lingkar luar)",0,KELILING[0],KELILING,unsigned(sizeof(KELILING)/sizeof(KELILING[0]))};
     return street_races_data::routes[ruteAktif-1];
 }
@@ -904,8 +909,8 @@ static void jalankan(int i){
     const float* c=tujuan(i); const float* n=titik(tahap[i]+1);
     nyata[i][0]=c[0];nyata[i][1]=c[1];nyata[i][2]=c[2];
     V3 q;float arah;
-    const float batas=ruteAktif?40.0f:180.0f;
-    menempel[i]=nodeJalan(c,n,ruteAktif?1:0,q,arah)&&(q.x-c[0])*(q.x-c[0])+(q.y-c[1])*(q.y-c[1])<batas*batas;
+    const float batas=ruteAktif||pakaiRekaman()?40.0f:180.0f;
+    menempel[i]=nodeJalan(c,n,ruteAktif||pakaiRekaman()?1:0,q,arah)&&(q.x-c[0])*(q.x-c[0])+(q.y-c[1])*(q.y-c[1])<batas*batas;
     if(menempel[i]){nyata[i][0]=q.x;nyata[i][1]=q.y;nyata[i][2]=q.z;}
     call<TASK_VEHICLE_DRIVE_TO_COORD_LONGRANGE>(sopir[i],mobil[i],bits(nyata[i][0]),bits(nyata[i][1]),bits(nyata[i][2]),bits(NGEBUT),524348,bits(5.0f));
 }
@@ -1622,7 +1627,7 @@ static void aturLalu(uint32_t now){
     }
 }
 // Backfire bawaan GTA V (efek partikel "core / veh_backfire") di setiap ujung knalpot.
-static void apiKnalpot(int v){
+static void apiKnalpot(int v,const int* w){
     call<REQUEST_NAMED_PTFX_ASSET>(ptr("core"));
     if(!ya(call<HAS_NAMED_PTFX_ASSET_LOADED>(ptr("core"))))return;
     static const char* const KNALPOT[4]={"exhaust","exhaust_2","exhaust_3","exhaust_4"};
@@ -1636,6 +1641,7 @@ static void apiKnalpot(int v){
     if(!n){o[0]={-0.45f,-2.3f,0.1f};o[1]={0.45f,-2.3f,0.1f};n=2;}
     for(int k=0;k<n;++k){
         call<USE_PARTICLE_FX_ASSET>(ptr("core"));
+        call<SET_PARTICLE_FX_NON_LOOPED_COLOUR>(bits(w[0]/255.0f),bits(w[1]/255.0f),bits(w[2]/255.0f));
         call<START_PARTICLE_FX_NON_LOOPED_ON_ENTITY>(ptr("veh_backfire"),v,bits(o[k].x),bits(o[k].y),bits(o[k].z),
             bits(0.0f),bits(0.0f),bits(0.0f),bits(1.6f),0,0,0);
     }
@@ -1671,15 +1677,17 @@ static void efekBalap(uint32_t now){
         if(now>=nosSampai[i]){nosSampai[i]=0;continue;}
         if(jarak2(saya,posisi(v))>120.0f*120.0f)continue; // terlalu jauh untuk terlihat
         static uint32_t letup[BALAP];
+        const int* w=NEON[i%10]; const V3 k=offset(v,0,-2.8f,0.2f);
+        call<DRAW_LIGHT_WITH_RANGE>(bits(k.x),bits(k.y),bits(k.z),w[0],w[1],w[2],bits(4.0f),bits(6.0f));
         if(now<letup[i])continue;
         letup[i]=now+90+rnd(120); // letupan putus-putus
-        apiKnalpot(v);
+        apiKnalpot(v,w);
     }
 }
 // Waypoint di peta dekat start (radius 700 m) dipakai sekali sebagai titik start persisnya.
 static void ambilStart(){
     static bool terkunci=false;
-    if(terkunci||ruteAktif||fase!=SANTAI)return;
+    if(terkunci||ruteAktif||fase!=SANTAI||merekam||nRekam)return;
     const int w=int(call<GET_FIRST_BLIP_INFO_ID>(8));
     if(!w||!ya(call<DOES_BLIP_EXIST>(w)))return;
     call<GET_BLIP_INFO_ID_COORD>(w); const V3 c=hasil();
@@ -1727,7 +1735,7 @@ static void daftarRute(){
 }
 static int ruteBandar=0; // rute tempat bandar sekarang berdiri
 static void kontrol(uint32_t now){
-    const int p=ped(); if(!p||adegan)return;
+    const int p=ped(); if(!p||adegan||merekam)return;
     const bool dekat=fase==SANTAI&&ada(bandar)&&jarak2(posisi(p),posisi(bandar))<8.0f*8.0f;
     if(fase==SANTAI&&!dekat)return;
     // D-pad: atas, bawah, kiri, kanan. Fungsi bawaan game dimatikan.
@@ -1992,6 +2000,7 @@ static void cekCheckpoint(int i,uint32_t now){
     float radius=0.35f*(masuk<keluar?masuk:keluar);
     radius=radius<30.0f?30.0f:radius>300.0f?300.0f:radius;
     float batas=0.5f*masuk; batas=batas<radius?radius:batas>800.0f?800.0f:batas;
+    if(pakaiRekaman()){radius=30.0f;batas=80.0f;} // ikuti titik buatan dengan ketat
     if(d<radius||(d<batas&&(m.x-c[0])*(c[0]-b[0])+(m.y-c[1])*(c[1]-b[1])>0)){gagal[i]=0;lanjutCheckpoint(i,now);return;}
     if(mogokSampai[i]){majuSejak[i]=jejakSejak[i]=0;return;}
     // Titik tujuan sudah di belakang: jangan putar balik, lanjut ke titik berikutnya.
@@ -2285,9 +2294,72 @@ static void lindungiPemain(){
     if(perlu)call<CLEAR_PLAYER_WANTED_LEVEL>(id);
     dilindungi=perlu;
 }
+// Rute buatan sendiri: titik dipasang satu per satu, tampil kuning di peta.
+static int blipTitik[MAKS_REKAM];
+// Garis GPS kuning (warna HUD 12) yang menyambung semua titik.
+static void gambarRute(){
+    call<SET_GPS_MULTI_ROUTE_RENDER>(0);call<CLEAR_GPS_MULTI_ROUTE>();
+    if(nRekam<2)return;
+    call<START_GPS_MULTI_ROUTE>(12,0,1);
+    for(int k=0;k<nRekam;++k)call<ADD_POINT_TO_GPS_MULTI_ROUTE>(bits(rekam[k].x),bits(rekam[k].y),bits(rekam[k].z));
+    if(!merekam&&nRekam>=3) // sambung kembali ke titik 1
+        call<ADD_POINT_TO_GPS_MULTI_ROUTE>(bits(rekam[0].x),bits(rekam[0].y),bits(rekam[0].z));
+    call<SET_GPS_MULTI_ROUTE_RENDER>(1);
+}
+// Dari waypoint ungu kalau ada, kalau tidak dari posisi pemain.
+static void tambahTitik(const V3& saya,uint32_t now){
+    if(nRekam>=MAKS_REKAM){info("Titik sudah penuh",now);return;}
+    V3 v=saya; bool dariPeta=false;
+    const int w=int(call<GET_FIRST_BLIP_INFO_ID>(8));
+    if(w&&ya(call<DOES_BLIP_EXIST>(w))){
+        call<GET_BLIP_INFO_ID_COORD>(w);const V3 c=hasil();
+        v={c.x,c.y,nRekam?rekam[nRekam-1].z:saya.z};dariPeta=true;
+    }
+    V3 q;float arah;
+    if(titikJalan(v,q,arah)&&(q.x-v.x)*(q.x-v.x)+(q.y-v.y)*(q.y-v.y)<60.0f*60.0f)v=q;
+    if(dariPeta)call<SET_WAYPOINT_OFF>();
+    const int b=int(call<ADD_BLIP_FOR_COORD>(bits(v.x),bits(v.y),bits(v.z)));
+    if(b){call<SET_BLIP_COLOUR>(b,5);call<SHOW_NUMBER_ON_BLIP>(b,nRekam+1);beriNama(b,"Titik Balapan");}
+    blipTitik[nRekam]=b;rekam[nRekam++]={v.x,v.y,v.z};
+    gambarRute();
+}
+static void rekamRute(uint32_t now){
+    static uint32_t tahanSejak=0; static bool sudah=false;
+    const int p=ped(); if(!p||fase!=SANTAI||adegan){tahanSejak=0;return;}
+    if(!merekam&&!ya(call<IS_PED_IN_ANY_VEHICLE>(p,0))){tahanSejak=0;return;}
+    call<DISABLE_CONTROL_ACTION>(0,27,1);
+    if(ya(call<IS_DISABLED_CONTROL_PRESSED>(0,27))){
+        if(!tahanSejak)tahanSejak=now;
+        if(!sudah&&now-tahanSejak>=1500){
+            sudah=true;
+            if(!merekam){ // mulai rute baru: titik lama dibuang
+                for(int k=0;k<nRekam;++k)hapusBlip(blipTitik[k]);
+                merekam=true;nRekam=0;ruteAktif=0;gambarRute();
+            }else{
+                merekam=false;
+                if(nRekam<3){
+                    for(int k=0;k<nRekam;++k)hapusBlip(blipTitik[k]);
+                    nRekam=0;info("Minimal 3 titik, dibatalkan",now);
+                }else info("Rute tersimpan. Pergi ke bendera start (titik 1)",now);
+                gambarRute();
+                if(ada(bandar)){call<SET_PED_AS_NO_LONGER_NEEDED>(ptr(&bandar));bandar=0;}
+                hapusBlip(tanda);
+            }
+        }
+    }else{tahanSejak=0;sudah=false;}
+    if(!merekam)return;
+    static char t[64];
+    sambungAngka(sambung(t,"BUAT RUTE. Titik: "),nRekam);
+    tulis(t,0.35f,0.07f,0.45f,255,220,0);
+    tulis("Kanan: tambah titik. Kiri: hapus. Tahan atas: selesai",0.28f,0.11f,0.35f,255,255,255);
+    call<DISABLE_CONTROL_ACTION>(0,51,1);call<DISABLE_CONTROL_ACTION>(0,47,1);
+    if(ya(call<IS_DISABLED_CONTROL_JUST_PRESSED>(0,51)))tambahTitik(posisi(p),now);
+    if(nRekam&&ya(call<IS_DISABLED_CONTROL_JUST_PRESSED>(0,47))){hapusBlip(blipTitik[--nRekam]);gambarRute();}
+}
 static void tick(uint32_t now){
     kontrol(now); // tiap frame
     lindungiPemain();
+    rekamRute(now);
     if(fase!=SANTAI&&fase!=PILIH_RUTE&&!adegan)daftarNama(now);
     if(fase==HITUNG||fase==BALAPAN)hitungMundur(now);
     if(fase==HITUNG||fase==BALAPAN){
@@ -2334,4 +2406,5 @@ D4_PLUGIN_V2(init,tick,0,GET_VEHICLE_LIVERY_COUNT,SET_VEHICLE_LIVERY,SET_TEXT_CE
     DELETE_ENTITY,ATTACH_ENTITY_TO_ENTITY,DETACH_ENTITY,PLAY_PED_AMBIENT_SPEECH_NATIVE,GET_GROUND_Z_FOR_3D_COORD,SET_ENTITY_PROOFS,SET_VEHICLE_DOORS_SHUT,CREATE_OBJECT,PLACE_OBJECT_ON_GROUND_PROPERLY,SET_VEHICLE_TYRE_BURST,GET_NTH_CLOSEST_VEHICLE_NODE_WITH_HEADING,SET_ENTITY_MAX_SPEED,REQUEST_NAMED_PTFX_ASSET,HAS_NAMED_PTFX_ASSET_LOADED,GET_ENTITY_SPEED,USE_PARTICLE_FX_ASSET,SET_PARTICLE_FX_NON_LOOPED_COLOUR,START_PARTICLE_FX_NON_LOOPED_ON_ENTITY,IS_VEHICLE_DRIVEABLE,SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME,SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME,SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED,SET_VEHICLE_STRONG,SMASH_VEHICLE_WINDOW,SET_VEHICLE_DOOR_BROKEN,GET_ENTITY_SPEED_VECTOR,HAS_ENTITY_COLLIDED_WITH_ANYTHING,START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE,GET_SHAPE_TEST_RESULT,APPLY_FORCE_TO_ENTITY,IS_DISABLED_CONTROL_PRESSED,DRAW_POLY,TASK_VEHICLE_TEMP_ACTION,SET_DRIVE_TASK_CRUISE_SPEED,
     SET_ENTITY_NO_COLLISION_ENTITY,IS_POINT_ON_ROAD,GET_NTH_CLOSEST_VEHICLE_NODE_FAVOUR_DIRECTION,IS_ENTITY_ON_SCREEN,PLAYER_PED_ID,
     GET_FIRST_BLIP_INFO_ID,GET_BLIP_INFO_ID_COORD,GET_ENTITY_BONE_INDEX_BY_NAME,GET_WORLD_POSITION_OF_ENTITY_BONE,GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS,
-    PLAYER_ID,SET_POLICE_IGNORE_PLAYER,SET_MAX_WANTED_LEVEL,CLEAR_PLAYER_WANTED_LEVEL)
+    PLAYER_ID,SET_POLICE_IGNORE_PLAYER,SET_MAX_WANTED_LEVEL,CLEAR_PLAYER_WANTED_LEVEL,
+    SET_WAYPOINT_OFF,SHOW_NUMBER_ON_BLIP,START_GPS_MULTI_ROUTE,ADD_POINT_TO_GPS_MULTI_ROUTE,SET_GPS_MULTI_ROUTE_RENDER,CLEAR_GPS_MULTI_ROUTE)
