@@ -2320,14 +2320,7 @@ static void tambahTitik(uint32_t now){
 }
 static float sumbu(int c){return real(uint32_t(call<GET_DISABLED_CONTROL_NORMAL>(0,c)));}
 static bool tekan(int c){return ya(call<IS_DISABLED_CONTROL_JUST_PRESSED>(0,c));}
-// Tombol sentuh di layar. sx,sy = posisi jari, di = sedang disentuh.
-static bool tombol(const char* t,float x,float y,float sx,float sy,bool di){
-    const bool kena=di&&sx>x-0.045f&&sx<x+0.045f&&sy>y-0.05f&&sy<y+0.05f;
-    call<DRAW_RECT>(bits(x),bits(y),bits(0.085f),bits(0.09f),kena?255:0,kena?220:0,0,170);
-    call<SET_TEXT_CENTRE>(1);tulis(t,x,y-0.022f,0.4f,255,255,255);
-    return kena;
-}
-// Editor peta. Buka: tahan D-pad atas. Stik kiri geser, A pin, X hapus, Y selesai, LT/RT zoom.
+// Editor peta. Buka: tahan D-pad atas. Arah geser, B pin, X hapus, A selesai, LT/RT zoom.
 static void rekamRute(uint32_t now){
     static uint32_t tahanSejak=0,lalu=0,garisBerikut=0,selesaiSampai=0;
     static int blipKursor=0; static float zoom=600.0f;
@@ -2350,24 +2343,13 @@ static void rekamRute(uint32_t now){
         return;
     }
     call<DISABLE_ALL_CONTROL_ACTIONS>(0);
-    // Sentuhan dibaca sebagai kursor (kontrol 237, 239, 240).
-    const bool di=ya(call<IS_DISABLED_CONTROL_PRESSED>(2,237));
-    const float sx=real(uint32_t(call<GET_DISABLED_CONTROL_NORMAL>(2,239))),
-                sy=real(uint32_t(call<GET_DISABLED_CONTROL_NORMAL>(2,240)));
-    static bool diLalu=true;const bool ketuk=di&&!diLalu;diLalu=di;
-    const bool tPin=tombol("PIN",0.92f,0.25f,sx,sy,di),tHapus=tombol("HAPUS",0.92f,0.36f,sx,sy,di),
-        tDone=tombol("DONE",0.92f,0.47f,sx,sy,di);
-    float x=sumbu(218),y=sumbu(219);
-    if(tombol("KIRI",0.71f,0.80f,sx,sy,di))x=-1.0f;
-    if(tombol("KANAN",0.89f,0.80f,sx,sy,di))x=1.0f;
-    if(tombol("ATAS",0.80f,0.69f,sx,sy,di))y=-1.0f;
-    if(tombol("BAWAH",0.80f,0.80f,sx,sy,di))y=1.0f;
-    if(tombol("ZOOM +",0.80f,0.25f,sx,sy,di))zoom-=600.0f*dt;
-    if(tombol("ZOOM -",0.80f,0.36f,sx,sy,di))zoom+=600.0f*dt;
+    // Tombol arah (stik kiri atau kanan).
+    float x=sumbu(218)+sumbu(220),y=sumbu(219)+sumbu(221);
+    x=x>1.0f?1.0f:x<-1.0f?-1.0f:x; y=y>1.0f?1.0f:y<-1.0f?-1.0f:y;
     const float laju=zoom*1.5f*dt;
     if(x>0.15f||x<-0.15f)kursor.x+=x*laju;
     if(y>0.15f||y<-0.15f)kursor.y-=y*laju;
-    zoom+=(sumbu(207)-sumbu(208))*600.0f*dt;
+    zoom+=(sumbu(208)-sumbu(207))*600.0f*dt; // LT memperbesar, RT memperkecil
     zoom=zoom<150.0f?150.0f:zoom>1200.0f?1200.0f:zoom;
     call<SET_BLIP_COORDS>(blipKursor,bits(kursor.x),bits(kursor.y),bits(kursor.z));
     call<LOCK_MINIMAP_POSITION>(bits(kursor.x),bits(kursor.y));
@@ -2376,9 +2358,10 @@ static void rekamRute(uint32_t now){
     static char t[64];
     sambungAngka(sambung(t,"EDIT PETA. Titik: "),nRekam);
     tulis(t,0.35f,0.07f,0.45f,255,220,0);
-    if((ketuk&&tPin)||tekan(201))tambahTitik(now);
-    if(nRekam&&((ketuk&&tHapus)||tekan(203))){hapusBlip(blipTitik[--nRekam]);gambarRute();}
-    if(!((ketuk&&tDone)||tekan(204)))return;
+    tulis("Arah: geser. B: pin. X: hapus. A: selesai. LT/RT: zoom",0.25f,0.11f,0.35f,255,255,255);
+    if(tekan(202))tambahTitik(now);
+    if(nRekam&&tekan(203)){hapusBlip(blipTitik[--nRekam]);gambarRute();}
+    if(!tekan(201))return;
     merekam=false;hapusBlip(blipKursor);
     call<SET_BIGMAP_ACTIVE>(0,0);call<UNLOCK_MINIMAP_POSITION>();call<SET_RADAR_ZOOM>(0);
     if(nRekam<3){
@@ -2441,4 +2424,4 @@ D4_PLUGIN_V2(init,tick,0,GET_VEHICLE_LIVERY_COUNT,SET_VEHICLE_LIVERY,SET_TEXT_CE
     GET_FIRST_BLIP_INFO_ID,GET_BLIP_INFO_ID_COORD,GET_ENTITY_BONE_INDEX_BY_NAME,GET_WORLD_POSITION_OF_ENTITY_BONE,GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS,
     PLAYER_ID,SET_POLICE_IGNORE_PLAYER,SET_MAX_WANTED_LEVEL,CLEAR_PLAYER_WANTED_LEVEL,
     SET_WAYPOINT_OFF,SHOW_NUMBER_ON_BLIP,START_GPS_MULTI_ROUTE,ADD_POINT_TO_GPS_MULTI_ROUTE,SET_GPS_MULTI_ROUTE_RENDER,CLEAR_GPS_MULTI_ROUTE,
-    GET_DISABLED_CONTROL_NORMAL,SET_BIGMAP_ACTIVE,DISABLE_ALL_CONTROL_ACTIONS,SET_BLIP_COORDS,LOCK_MINIMAP_POSITION,SET_RADAR_ZOOM,UNLOCK_MINIMAP_POSITION,DRAW_RECT)
+    GET_DISABLED_CONTROL_NORMAL,SET_BIGMAP_ACTIVE,DISABLE_ALL_CONTROL_ACTIONS,SET_BLIP_COORDS,LOCK_MINIMAP_POSITION,SET_RADAR_ZOOM,UNLOCK_MINIMAP_POSITION)
