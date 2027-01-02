@@ -31,8 +31,8 @@ static const float RUTE[][3]={
     {-410,-495,25},                                                     // start, Del Perro Fwy
     {-1050,-580,16},{-1750,-560,12},                                    // Del Perro Fwy ke barat
     {-2200,-350,13},{-3030,150,11},{-3100,1200,20},{-2550,2300,32},     // Great Ocean Hwy
-    {-2200,4300,48},{-800,5450,34},{-200,6250,31},{1500,6450,22},
-    {2700,4800,44},{2450,2900,41},{1700,1350,87},                       // Senora Fwy
+    {-1100,2690,20},{300,2640,44},{1150,2690,38},                       // Route 68, ke timur
+    {1700,1350,87},                                                     // Senora Fwy ke selatan
     {1150,450,90},{800,-1200,45},                                       // Los Santos Fwy
     {-400,-1200,37}};                                                   // La Puerta Fwy. Semua perkiraan.
 static const int N_RUTE=int(sizeof(RUTE)/sizeof(RUTE[0])); 
