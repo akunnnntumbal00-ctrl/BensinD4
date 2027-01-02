@@ -2369,15 +2369,71 @@ static void lindungiPemain(){
 static int blipTitik[MAKS_REKAM];
 // Garis GPS kuning (warna HUD 12).
 static void titikGaris(float x,float y,float z){call<ADD_POINT_TO_GPS_CUSTOM_ROUTE>(bits(x),bits(y),bits(z));}
+static void info(const char* t,uint32_t now);
+static char* sambung(char* d,const char* a);
+static char* sambungAngka(char* d,int h);
 static void hapusGaris(){call<SET_GPS_CUSTOM_ROUTE_RENDER>(0,18,30);call<CLEAR_GPS_CUSTOM_ROUTE>();}
-// Garis "custom": digambar lurus antar titik, jadi tidak terpotong walau titiknya banyak.
+// Bentuk garis diambil dari GPS game ruas demi ruas (PERCOBAAN), lalu digambar sebagai satu garis.
+// Ruas yang tidak berhasil diambil tetap lurus.
+static const int MAKS_JALUR=900;
+static street_races_data::Vec3 jalur[MAKS_JALUR];
+static int nJalur=0,ruas=0,ruasJalan=0; static uint32_t tandaRute=0,mintaRuas=0;
+static uint32_t cirian(){
+    uint32_t h=2166136261u^uint32_t(nRekam)^(merekam?0x9000u:0u);
+    for(int k=0;k<nRekam;++k){h=(h^bits(rekam[k].x))*16777619u;h=(h^bits(rekam[k].y))*16777619u;}
+    return h;
+}
+static int jumlahRuas(){return nRekam<2?0:(!merekam&&nRekam>=3?nRekam:nRekam-1);}
+static bool jalurSiap(){return tandaRute==cirian()&&ruas>=jumlahRuas()&&nJalur>1;}
 static void gambarRute(){
     hapusGaris();
     if(!nRekam||(!merekam&&nRekam<2))return;
     call<START_GPS_CUSTOM_ROUTE>(12,1,0);
-    for(int k=0;k<nRekam;++k)call<ADD_POINT_TO_GPS_CUSTOM_ROUTE>(bits(rekam[k].x),bits(rekam[k].y),bits(rekam[k].z));
-    if(!merekam&&nRekam>=3)call<ADD_POINT_TO_GPS_CUSTOM_ROUTE>(bits(rekam[0].x),bits(rekam[0].y),bits(rekam[0].z)); // tutup lingkaran
+    if(jalurSiap())for(int k=0;k<nJalur;++k)call<ADD_POINT_TO_GPS_CUSTOM_ROUTE>(bits(jalur[k].x),bits(jalur[k].y),bits(jalur[k].z));
+    else{
+        for(int k=0;k<nRekam;++k)call<ADD_POINT_TO_GPS_CUSTOM_ROUTE>(bits(rekam[k].x),bits(rekam[k].y),bits(rekam[k].z));
+        if(!merekam&&nRekam>=3)call<ADD_POINT_TO_GPS_CUSTOM_ROUTE>(bits(rekam[0].x),bits(rekam[0].y),bits(rekam[0].z)); // tutup lingkaran
+    }
     call<SET_GPS_CUSTOM_ROUTE_RENDER>(1,18,30);
+}
+static float jauh2(float x,float y,const street_races_data::Vec3& b){return (x-b.x)*(x-b.x)+(y-b.y)*(y-b.y);}
+static bool contohRuas(const street_races_data::Vec3& a,const street_races_data::Vec3& b,int jenis){
+    const int awal=nJalur;
+    const float lurus=__builtin_sqrtf(jauh2(a.x,a.y,b));
+    float langkah=panjangRute()/500.0f; if(langkah<25.0f)langkah=25.0f;
+    bool sampai=false;
+    for(float d=0;d<lurus*3.0f+300.0f&&nJalur<MAKS_JALUR-1;d+=langkah){
+        static uint64_t p[3]; p[0]=p[1]=p[2]=0;
+        if(!ya(call<GET_POS_ALONG_GPS_TYPE_ROUTE>(ptr(p),0,bits(d),jenis)))break;
+        const float x=real(uint32_t(p[0])),y=real(uint32_t(p[1])),z=real(uint32_t(p[2]));
+        if(d==0&&jauh2(x,y,a)>80.0f*80.0f)break; // rute lain (misalnya waypoint pemain)
+        jalur[nJalur++]={x,y,z};
+        if(jauh2(x,y,b)<(langkah+15.0f)*(langkah+15.0f)){sampai=true;break;}
+    }
+    if(!sampai)nJalur=awal;
+    return sampai;
+}
+static void susunJalur(uint32_t now){
+    const uint32_t c=cirian();
+    if(c!=tandaRute){tandaRute=c;nJalur=ruas=ruasJalan=0;mintaRuas=0;}
+    const int n=jumlahRuas(); if(ruas>=n)return;
+    const auto& a=rekam[ruas]; const auto& b=rekam[(ruas+1)%nRekam];
+    if(!mintaRuas){
+        call<CLEAR_GPS_MULTI_ROUTE>(); call<START_GPS_MULTI_ROUTE>(12,0,0);
+        call<ADD_POINT_TO_GPS_MULTI_ROUTE>(bits(a.x),bits(a.y),bits(a.z));
+        call<ADD_POINT_TO_GPS_MULTI_ROUTE>(bits(b.x),bits(b.y),bits(b.z));
+        call<SET_GPS_MULTI_ROUTE_RENDER>(1);
+        mintaRuas=now;return;
+    }
+    if(now-mintaRuas<400)return;
+    if(contohRuas(a,b,0)||contohRuas(a,b,1)||contohRuas(a,b,2))++ruasJalan;
+    else if(nJalur<MAKS_JALUR-1){jalur[nJalur++]=a;jalur[nJalur++]=b;}
+    call<SET_GPS_MULTI_ROUTE_RENDER>(0); call<CLEAR_GPS_MULTI_ROUTE>();
+    ++ruas;mintaRuas=0;
+    if(ruas>=n){
+        static char t[48]; sambung(sambungAngka(sambung(sambungAngka(sambung(t,"Garis ikut jalan: "),ruasJalan),"/"),n)," ruas");
+        info(t,now); gambarRute();
+    }
 }
 // 5 slot peta, disimpan di penyimpanan aplikasi game.
 static const int SLOT=5; static int slotPeta=0,isiSlot[SLOT]; static bool pilihSlot=false;
@@ -2419,6 +2475,7 @@ static void rawatGaris(uint32_t now){
     if(merekam||nRekam!=nLama||balap)tampil=true;
     else if(tadiBalap){tampil=false;hapusGaris();}
     tadiBalap=balap;nLama=nRekam;
+    if(tampil)susunJalur(now);
     if(tampil&&now-lalu>=1000){lalu=now;gambarRute();}
 }
 // Waypoint ungu di peta asli diubah jadi pin kuning.
@@ -2529,7 +2586,8 @@ static void tick(uint32_t now){
     rawatBandar(posisi(p));
     if(fase==BALAPAN)balapan(now);
 }
-D4_PLUGIN_V2(init,tick,0,HAS_COLLISION_LOADED_AROUND_ENTITY,GET_VEHICLE_LIVERY_COUNT,SET_VEHICLE_LIVERY,SET_TEXT_CENTRE,SET_TASK_VEHICLE_CHASE_IDEAL_PURSUIT_DISTANCE,DRAW_LINE,DRAW_LIGHT_WITH_RANGE,
+D4_PLUGIN_V2(init,tick,0,GET_POS_ALONG_GPS_TYPE_ROUTE,START_GPS_MULTI_ROUTE,ADD_POINT_TO_GPS_MULTI_ROUTE,SET_GPS_MULTI_ROUTE_RENDER,CLEAR_GPS_MULTI_ROUTE,
+    HAS_COLLISION_LOADED_AROUND_ENTITY,GET_VEHICLE_LIVERY_COUNT,SET_VEHICLE_LIVERY,SET_TEXT_CENTRE,SET_TASK_VEHICLE_CHASE_IDEAL_PURSUIT_DISTANCE,DRAW_LINE,DRAW_LIGHT_WITH_RANGE,
     SET_VEHICLE_MOD_KIT,SET_VEHICLE_WHEEL_TYPE,GET_NUM_VEHICLE_MODS,SET_VEHICLE_MOD,TOGGLE_VEHICLE_MOD,
     SET_VEHICLE_COLOURS,SET_VEHICLE_NEON_ENABLED,SET_VEHICLE_NEON_COLOUR,SHOOT_SINGLE_BULLET_BETWEEN_COORDS,REQUEST_WEAPON_ASSET,HAS_WEAPON_ASSET_LOADED,SET_VEHICLE_UNDRIVEABLE,
     
