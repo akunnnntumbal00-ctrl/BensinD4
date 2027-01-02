@@ -169,14 +169,14 @@ static const char* pesanStatus(Status s) {
         case BUKAN_SOPIR: return "Kursi pengemudi harus kamu atau kosong";
         case KELAS_LAIN:  return "Kendaraan ini tidak bisa diservis";
         case BERGERAK:    return "Hentikan kendaraan dulu";
-        default:          return "Tekan SERVIS";
+        default:          return "D-pad kanan: servis";
     }
 }
 
 // ================================================================ Perbaikan
 enum Jenis { MESIN, BODI, BAN, LENGKAP, TANGKI, JUMLAH_JENIS };
 static const char* const NAMA_JENIS[JUMLAH_JENIS] = {
-    "Perbaikan mesin", "Perbaikan bodi", "Perbaikan ban", "Perbaikan lengkap", "Tambal tangki bocor" };
+    "Mesin  $5", "Bodi  $5", "Ban  $5", "Lengkap  $50", "Tambal tangki  $5" };
 
 // Durasi berbeda agar servis terasa lebih masuk akal.
 static const uint32_t DURASI_SERVIS[JUMLAH_JENIS] = {
@@ -335,8 +335,9 @@ static void montirPulang() {
 // true kalau servis boleh berjalan (montir sudah bekerja, atau tidak ada montir).
 static bool montirKerja(int car, uint32_t now) {
     if (!montirHidup()) return true;
+    call<REQUEST_ANIM_DICT>(ptr("mini@repair"));
     if (montirFase == 0) { // datangi bagian depan mobil
-        call<GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS>(car, bits(0.0f), bits(3.0f), bits(0.0f));
+        call<GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS>(car, bits(0.0f), bits(2.6f), bits(0.0f));
         tujuan = { hasilFloat(api->result[0]), hasilFloat(api->result[1]), hasilFloat(api->result[2]) };
         suruhJalan(tujuan); montirFase = 1; mulaiJalan = now;
     }
@@ -347,7 +348,9 @@ static bool montirKerja(int car, uint32_t now) {
         if (!sampai && now - mulaiJalan < 10000) return false;
         if (!sampai) call<SET_ENTITY_COORDS>(montir, bits(tujuan.x), bits(tujuan.y), bits(tujuan.z - 1.0f), 0, 0, 0, 0);
         call<SET_ENTITY_HEADING>(montir, bits(hasilFloat(call<GET_ENTITY_HEADING>(car)) + 180.0f));
-        call<TASK_START_SCENARIO_IN_PLACE>(montir, ptr("WORLD_HUMAN_VEHICLE_MECHANIC"), 0, 1);
+        if (!ya(call<HAS_ANIM_DICT_LOADED>(ptr("mini@repair")))) return false;
+        // Berdiri membungkuk di depan kap, tidak berbaring.
+        call<TASK_PLAY_ANIM>(montir, ptr("mini@repair"), ptr("fixing_a_player"), bits(8.0f), bits(-8.0f), -1, 1, bits(0.0f), 0, 0, 0);
         montirFase = 2;
     }
     return true;
@@ -376,7 +379,23 @@ static void batalServis() {
     servis.jalan = false;
 }
 
+static int biayaServis(Jenis j) { return j == LENGKAP ? 50 : 5; }
+// Uang tokoh utama; 0 kalau bukan Michael/Franklin/Trevor (servis gratis).
+static uint32_t statUang() {
+    const uint32_t m = uint32_t(call<GET_ENTITY_MODEL>(ped()));
+    if (m == 0x0D7114C9u) return 0x0324C31Du;
+    if (m == 0x9B22DBAFu) return 0x44BD6982u;
+    if (m == 0x9B810FA2u) return 0x8D75047Du;
+    return 0;
+}
+static int uangSekarang(uint32_t st) {
+    static int u = 0; u = 0;
+    call<STAT_GET_INT>(st, uint64_t(uintptr_t(&u)), -1);
+    return u;
+}
 static void mulaiServis(int car, Jenis j) {
+    const uint32_t st = statUang();
+    if (st && uangSekarang(st) < biayaServis(j)) { notif("~r~Uang tidak cukup"); return; }
     if (!car || !ya(call<DOES_ENTITY_EXIST>(car))) {
         notif("~r~Kendaraan tidak ditemukan");
         return;
@@ -395,6 +414,11 @@ static void selesaiServis() {
         notif("~r~Servis gagal: kendaraan tidak ditemukan");
         return;
     }
+    const uint32_t st = statUang(); // dibayar setelah selesai
+    if (st) {
+        const int sisa = uangSekarang(st) - biayaServis(servis.jenis);
+        call<STAT_SET_INT>(st, sisa > 0 ? sisa : 0, 1);
+    }
     perbaiki(servis.car, servis.jenis);
     if (servis.jenis == MESIN || servis.jenis == LENGKAP) oliMobil(servis.car) = 100.0f; // ganti oli
     stopAnimasi(servis.car);
@@ -410,25 +434,10 @@ static void selesaiServis() {
     }
 }
 
-// Tombol buatan sendiri (PERCOBAAN): baca posisi kursor/sentuhan dari game.
-static float kursorX=0,kursorY=0;
-static bool disentuh(float cx,float cy){
-    kursorX=real(uint32_t(call<GET_DISABLED_CONTROL_NORMAL>(0,239)));
-    kursorY=real(uint32_t(call<GET_DISABLED_CONTROL_NORMAL>(0,240)));
-    bool tekan=real(uint32_t(call<GET_DISABLED_CONTROL_NORMAL>(0,237)))>0.5f
-             ||real(uint32_t(call<GET_DISABLED_CONTROL_NORMAL>(0,24)))>0.5f;
-    return tekan&&kursorX>cx-.025f&&kursorX<cx+.025f&&kursorY>cy-.045f&&kursorY<cy+.045f;
-}
-static void gambarTombol(const char* s,float cx,float cy,bool aktif){
-    call<DRAW_RECT>(bits(cx),bits(cy),bits(.045f),bits(.07f),255,255,255,aktif?110:35,0);
-    teks(s,cx-.019f,cy-.012f);
-}
-
 // ================================================================ Tombol D-pad
 enum { TAP_SERVIS = 1, TAP_PILIH = 2, TAP_TUTUP = 4 };
 
 // Hanya dipanggil saat di bengkel: fungsi asli D-pad dimatikan supaya tidak bentrok.
-static bool barisDerek = false; // di mobil derek, tombol bengkel pindah ke kanan
 static int bacaTap() {
     static const int ASLI[] = { 19, 20, 27, 47, 48, 74, 85, 172, 173, 174, 175, 187, 189, 190 };
     for (int c : ASLI) call<DISABLE_CONTROL_ACTION>(0, c, 1);
@@ -436,17 +445,6 @@ static int bacaTap() {
     if (ya(call<IS_DISABLED_CONTROL_JUST_PRESSED>(0, 190))) tap |= TAP_SERVIS; // kanan
     if (ya(call<IS_DISABLED_CONTROL_JUST_PRESSED>(0, 187))) tap |= TAP_PILIH;  // bawah
     if (ya(call<IS_DISABLED_CONTROL_JUST_PRESSED>(0, 189))) tap |= TAP_TUTUP;  // kiri
-    const int car = int(call<GET_VEHICLE_PED_IS_IN>(ped(), 0));
-    barisDerek = car && (ya(call<IS_VEHICLE_MODEL>(car, 0xB12314E0u)) || ya(call<IS_VEHICLE_MODEL>(car, 0xE5A2D6C6u)));
-    const float x = barisDerek ? 0.64f : 0.30f, y = barisDerek ? 0.17f : 0.07f;
-    const char* const NAMA[3] = { "SERVIS", "PILIH", "TUTUP" };
-    static int tadi = 0; int kini = 0;
-    for (int i = 0; i < 3; ++i) {
-        const bool kena = disentuh(x + 0.05f * i, y);
-        if (kena) kini |= 1 << i;
-        gambarTombol(NAMA[i], x + 0.05f * i, y, kena);
-    }
-    tap |= kini & ~tadi; tadi = kini;
     return tap;
 }
 
@@ -472,8 +470,8 @@ static void gambarMenu(const Konteks& k) {
             kotak(0.36f + isi * 0.5f, 0.450f, isi, 0.014f, 230, 120, 20, 255);
         teks("Jangan keluar atau gerakkan kendaraan", 0.36f, 0.475f);
     } else {
-        teks("PILIH = ganti, SERVIS = kerjakan", 0.36f, 0.420f);
-        teks("TUTUP = keluar", 0.36f, 0.450f);
+        teks("Bawah: ganti  Kanan: kerjakan", 0.36f, 0.420f);
+        teks("Kiri: tutup", 0.36f, 0.450f);
     }
 }
 
@@ -544,7 +542,7 @@ static void tick(uint32_t now) {
 }
 
 D4_PLUGIN_V2(init, tick, 0,
-    GET_DISABLED_CONTROL_NORMAL, IS_VEHICLE_MODEL,
+    GET_ENTITY_MODEL, STAT_GET_INT, STAT_SET_INT, REQUEST_ANIM_DICT, HAS_ANIM_DICT_LOADED, TASK_PLAY_ANIM,
     REQUEST_MODEL, HAS_MODEL_LOADED, CREATE_PED, DELETE_PED, SET_MODEL_AS_NO_LONGER_NEEDED,
     SET_BLOCKING_OF_NON_TEMPORARY_EVENTS, TASK_GO_STRAIGHT_TO_COORD, GET_GROUND_Z_FOR_3D_COORD,
     GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS, GET_ENTITY_HEADING, SET_ENTITY_HEADING, SET_ENTITY_COORDS,
