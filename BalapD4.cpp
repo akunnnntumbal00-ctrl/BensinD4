@@ -25,17 +25,605 @@ static uint32_t tembakPol[POL],tembakHeli[HP],ledakRoket=0;
 static uint32_t reloadHeli[HP],slotHeli=0,pengejarBerikut=0;
 static uint32_t jenisPolisi(int j){return j<8?POLISI:j<12?SUV:j==14?MOTOR:POLISI;}
 static constexpr float NGEBUT=160.0f*0.44704f,NOS=200.0f*0.44704f; // mph ke m/detik
-// Rute keliling map. Titik 0 = start sekaligus finis. Koordinat perkiraan.
-static const float RUTE[][3]={
-    {-410,-495,25},                                                     // start, Del Perro Fwy
-    {-1050,-580,16},{-1750,-560,12},                                    // Del Perro Fwy ke barat
-    {-2200,-350,13},{-3030,150,11},{-3100,1200,20},{-2550,2300,32},     // Great Ocean Hwy
-    {-1100,2690,20},{300,2640,44},{1150,2690,38},                       // Route 68, ke timur
-    {1700,1350,87},                                                     // Senora Fwy ke selatan
-    {1150,450,90},{800,-1200,45},                                       // Los Santos Fwy
-    {-400,-1200,37}};                                                   // La Puerta Fwy. Semua perkiraan.
-static const int N_RUTE=int(sizeof(RUTE)/sizeof(RUTE[0])); 
-static const float* titik(int k){return RUTE[(k+1)%N_RUTE];}
+// ---------- Rute: 1 keliling map (asli) + 37 rute Street Races 0.7 ----------
+namespace street_races_data {
+struct Vec3 { float x, y, z; };
+struct RaceRoute { const char* name; float heading; Vec3 meet; const Vec3* waypoints; unsigned waypoint_count; };
+
+static constexpr Vec3 route_0_waypoints[] = {
+    {1301, 3074, 40},
+    {1503, 3129, 40},
+    {1573, 3166, 40},
+    {1595, 3214, 40},
+    {1429, 3177, 40},
+    {1108, 3092, 40},
+    {1065, 3037, 41},
+    {1109, 3022, 40},
+};
+
+static constexpr Vec3 route_1_waypoints[] = {
+    {156, -2191, 5},
+    {268, -2208, 8},
+    {91, -2213, 5},
+};
+
+static constexpr Vec3 route_2_waypoints[] = {
+    {1257, -3250, 5},
+    {1214, -3342, 5},
+    {1167, -3259, 5},
+    {1195, -3091, 5},
+};
+
+static constexpr Vec3 route_3_waypoints[] = {
+    {-3104, 1138, 20},
+    {-3020, 1270, 29},
+    {-2856, 1283, 59},
+    {-2737, 1424, 91},
+    {-2715, 1480, 102},
+    {-2626, 1391, 136},
+    {-2385, 1031, 195},
+    {-2163, 1004, 187},
+    {-2015, 885, 169},
+    {-1891, 763, 140},
+    {-1717, 853, 145},
+    {-1635, 1036, 152},
+    {-1627, 1275, 138},
+    {-1536, 1419, 122},
+    {-1485, 1762, 88},
+    {-1458, 1991, 68},
+    {-1496, 2065, 60},
+    {-1526, 2128, 56},
+    {-1548, 2269, 53},
+    {-1656, 2382, 36},
+    {-1847, 2388, 31},
+    {-2021, 2338, 34},
+    {-2250, 2278, 32},
+    {-2385, 2266, 32},
+    {-2617, 2286, 26},
+    {-2695, 2277, 19},
+    {-2751, 2249, 22},
+    {-3015, 1940, 28},
+    {-3063, 1397, 20},
+    {-3201, 1126, 10},
+    {-3161, 912, 14},
+    {-3135, 1001, 17},
+};
+
+static constexpr Vec3 route_4_waypoints[] = {
+    {2456, 3816, 40},
+    {2508, 3833, 46},
+    {2567, 3855, 58},
+    {2614, 3833, 75},
+    {2618, 3742, 87},
+    {2624, 3660, 101},
+    {2534, 3610, 97},
+    {2417, 3557, 75},
+    {2336, 3560, 51},
+    {2328, 3632, 43},
+    {2386, 3673, 54},
+    {2413, 3767, 40},
+};
+
+static constexpr Vec3 route_5_waypoints[] = {
+    {1349, -2582, 48},
+    {1540, -2566, 55},
+    {1643, -2458, 86},
+    {1684, -2291, 109},
+    {1728, -1947, 116},
+    {1788, -1693, 118},
+    {1883, -1398, 135},
+    {1997, -958, 79},
+    {1813, -1137, 82},
+    {1487, -1495, 67},
+    {1356, -1592, 52},
+    {1318, -1628, 52},
+    {1166, -1712, 35},
+    {1079, -1779, 35},
+    {1220, -2033, 44},
+    {1294, -2211, 50},
+    {1183, -2578, 36},
+};
+
+static constexpr Vec3 route_6_waypoints[] = {
+    {345, -305, 53},
+    {439, -75, 72},
+    {591, 41, 91},
+    {614, -58, 74},
+    {501, -265, 47},
+    {449, -336, 47},
+};
+
+static constexpr Vec3 route_7_waypoints[] = {
+    {833, 1278, 360},
+    {676, 1365, 327},
+    {481, 1311, 279},
+    {466, 1103, 231},
+    {473, 914, 198},
+    {421, 1148, 239},
+    {486, 1308, 280},
+    {658, 1376, 325},
+};
+
+static constexpr Vec3 route_8_waypoints[] = {
+    {-390, 1180, 325},
+    {-230, 1292, 307},
+    {-244, 1483, 288},
+    {-446, 1393, 296},
+    {-460, 1325, 307},
+};
+
+static constexpr Vec3 route_9_waypoints[] = {
+    {687, -208, 44},
+    {998, 256, 80},
+    {1157, 354, 91},
+    {1014, 206, 80},
+    {811, -70, 80},
+    {1000, -228, 69},
+    {889, -331, 63},
+};
+
+static constexpr Vec3 route_10_waypoints[] = {
+    {2584, 4249, 41},
+    {2858, 4428, 48},
+    {2983, 4559, 51},
+    {2852, 4794, 49},
+    {2753, 4995, 35},
+    {2673, 5124, 44},
+    {2575, 5098, 44},
+    {2331, 5212, 59},
+    {2238, 5196, 60},
+    {2038, 5193, 51},
+    {1873, 5109, 49},
+    {1676, 4949, 42},
+    {1664, 4906, 42},
+    {1667, 4865, 42},
+    {1696, 4670, 43},
+    {1867, 4582, 36},
+    {2045, 4665, 41},
+    {2237, 4736, 39},
+    {2380, 4667, 36},
+    {2468, 4366, 36},
+    {2451, 4225, 37},
+    {2525, 4156, 39},
+};
+
+static constexpr Vec3 route_11_waypoints[] = {
+    {142, -1810, 27},
+    {221, -1736, 29},
+    {212, -1615, 29},
+    {156, -1582, 29},
+    {51, -1495, 29},
+    {-92, -1496, 33},
+    {-166, -1580, 35},
+    {-149, -1719, 30},
+    {-110, -1760, 29},
+    {-25, -1832, 25},
+};
+
+static constexpr Vec3 route_12_waypoints[] = {
+    {957, -2464, 28},
+    {1036, -2402, 29},
+    {1047, -2094, 31},
+    {857, -2070, 30},
+    {746, -2242, 29},
+    {764, -2454, 20},
+};
+
+static constexpr Vec3 route_13_waypoints[] = {
+    {1045, 3246, 38},
+    {1115, 3343, 35},
+    {1063, 3535, 34},
+    {809, 3532, 34},
+    {274, 3312, 40},
+    {542, 3207, 41},
+    {695, 3197, 39},
+};
+
+static constexpr Vec3 route_14_waypoints[] = {
+    {340, 3414, 36},
+    {295, 3347, 45},
+    {375, 3335, 62},
+    {464, 3323, 77},
+    {548, 3361, 99},
+    {717, 3360, 64},
+    {822, 3379, 77},
+    {817, 3481, 36},
+    {803, 3531, 34},
+    {618, 3514, 34},
+    {404, 3476, 34},
+};
+
+static constexpr Vec3 route_15_waypoints[] = {
+    {-2305, 455, 174},
+    {-2175, 525, 150},
+    {-2107, 295, 126},
+    {-1906, 85, 85},
+    {-1745, 34, 67},
+    {-1526, -156, 53},
+    {-1439, -51, 52},
+    {-1486, 54, 53},
+    {-1728, 90, 66},
+    {-1790, 78, 69},
+    {-1919, 92, 87},
+    {-2154, 452, 141},
+    {-2300, 378, 174},
+};
+
+static constexpr Vec3 route_16_waypoints[] = {
+    {727, 619, 129},
+    {923, 526, 119},
+    {1101, 283, 88},
+    {960, 141, 80},
+    {765, -25, 81},
+    {734, 62, 83},
+    {969, 370, 91},
+    {875, 543, 125},
+    {646, 653, 129},
+};
+
+static constexpr Vec3 route_17_waypoints[] = {
+    {1147, -760, 57},
+    {1291, -691, 65},
+    {1263, -556, 69},
+    {1272, -407, 69},
+    {1218, -375, 68},
+    {1040, -424, 66},
+    {922, -503, 59},
+    {946, -620, 57},
+    {1011, -719, 57},
+};
+
+static constexpr Vec3 route_18_waypoints[] = {
+    {-576, -1732, 22},
+    {-679, -1684, 25},
+    {-534, -1829, 22},
+};
+
+static constexpr Vec3 route_19_waypoints[] = {
+    {-985, -2613, 14},
+    {-1026, -2711, 13},
+    {-961, -2629, 13},
+    {-865, -2549, 13},
+    {-865, -2432, 13},
+    {-961, -2486, 13},
+};
+
+static constexpr Vec3 route_20_waypoints[] = {
+    {1166, 2396, 57},
+    {1110, 2478, 50},
+    {1030, 2436, 45},
+    {967, 2467, 50},
+    {894, 2388, 50},
+    {899, 2307, 46},
+    {1007, 2196, 45},
+    {1102, 2156, 53},
+    {1170, 2196, 50},
+    {1166, 2269, 50},
+};
+
+static constexpr Vec3 route_21_waypoints[] = {
+    {-1573, 963, 158},
+    {-1451, 828, 183},
+    {-1282, 832, 189},
+    {-1154, 988, 202},
+    {-986, 1175, 217},
+    {-903, 1067, 221},
+    {-715, 1055, 246},
+    {-777, 1239, 260},
+    {-804, 1427, 241},
+    {-777, 1652, 202},
+    {-797, 1665, 199},
+    {-831, 1672, 194},
+    {-860, 1772, 174},
+    {-851, 1888, 158},
+    {-964, 2086, 115},
+    {-1102, 2203, 83},
+    {-1239, 2181, 64},
+    {-1428, 2148, 53},
+    {-1478, 2147, 55},
+    {-1511, 2112, 56},
+    {-1482, 2033, 63},
+    {-1436, 1866, 76},
+    {-1491, 1621, 106},
+    {-1488, 1498, 115},
+    {-1549, 1408, 124},
+    {-1627, 1275, 138},
+};
+
+static constexpr Vec3 route_22_waypoints[] = {
+    {1843, 2852, 43},
+    {1743, 2821, 45},
+    {1860, 2774, 45},
+};
+
+static constexpr Vec3 route_23_waypoints[] = {
+    {-1346, -2229, 14},
+    {-1652, -2758, 14},
+};
+
+static constexpr Vec3 route_24_waypoints[] = {
+    {2630, 5030, 44},
+    {2692, 4773, 44},
+    {2859, 4170, 49},
+    {2888, 3708, 52},
+    {2715, 3263, 55},
+    {2354, 2880, 40},
+    {2089, 2672, 50},
+    {1857, 2415, 54},
+    {1771, 2066, 66},
+    {1716, 1606, 83},
+    {1652, 1256, 85},
+    {1549, 942, 77},
+    {1418, 726, 77},
+    {1174, 504, 85},
+    {1111, 410, 91},
+    {1223, 483, 82},
+    {1431, 720, 77},
+    {1636, 1139, 83},
+    {1735, 1615, 83},
+    {1837, 2143, 68},
+    {1931, 2453, 54},
+    {2174, 2708, 47},
+    {2607, 3069, 46},
+    {2832, 3460, 55},
+    {2879, 4193, 49},
+    {2779, 4515, 46},
+    {2705, 4833, 44},
+};
+
+static constexpr Vec3 route_25_waypoints[] = {
+    {1960, 3661, 33},
+    {2047, 3750, 32},
+    {1923, 3939, 32},
+    {1842, 3946, 33},
+    {1617, 3816, 35},
+    {1421, 3693, 34},
+    {1061, 3630, 33},
+    {777, 3612, 33},
+    {564, 3575, 33},
+    {411, 3524, 34},
+    {561, 3506, 34},
+    {977, 3536, 34},
+    {1462, 3497, 36},
+    {1736, 3531, 36},
+};
+
+static constexpr Vec3 route_26_waypoints[] = {
+    {2080, 4701, 40},
+    {2187, 4778, 41},
+    {2177, 4904, 40},
+    {2052, 5031, 40},
+    {1901, 5131, 45},
+    {1669, 4935, 41},
+    {1696, 4708, 42},
+    {1845, 4579, 35},
+};
+
+static constexpr Vec3 route_27_waypoints[] = {
+    {2689, 4659, 40},
+    {2573, 4850, 35},
+    {2450, 5034, 45},
+    {2281, 5103, 49},
+    {2103, 5046, 41},
+    {1979, 4885, 43},
+    {2183, 4925, 40},
+    {2301, 4966, 41},
+    {2601, 4657, 33},
+    {2648, 4511, 38},
+};
+
+static constexpr Vec3 route_28_waypoints[] = {
+    {1559, 6432, 24},
+    {1264, 6493, 20},
+    {696, 6519, 27},
+    {63, 6448, 31},
+    {-248, 6134, 31},
+    {-418, 6048, 31},
+    {-157, 6377, 31},
+    {109, 6573, 31},
+    {166, 6538, 31},
+    {461, 6559, 26},
+    {1127, 6481, 20},
+    {1674, 6366, 31},
+    {2050, 6082, 48},
+    {2397, 5727, 45},
+    {2400, 5722, 45},
+    {2619, 5198, 44},
+    {2476, 5631, 44},
+    {2011, 6198, 47},
+};
+
+static constexpr Vec3 route_29_waypoints[] = {
+    {2751, 2753, 42},
+    {2875, 2750, 68},
+    {3067, 2784, 77},
+    {3059, 2937, 79},
+    {2969, 2960, 89},
+    {2724, 2964, 36},
+    {2604, 2871, 36},
+    {2549, 2792, 36},
+    {2631, 2732, 41},
+};
+
+static constexpr Vec3 route_30_waypoints[] = {
+    {2230, 3300, 46},
+    {2174, 3429, 45},
+    {2162, 3676, 36},
+    {2436, 3892, 36},
+    {2707, 3920, 43},
+    {2847, 3726, 48},
+    {2847, 3597, 53},
+    {2746, 3420, 56},
+    {2618, 3327, 54},
+    {2314, 3241, 47},
+};
+
+static constexpr Vec3 route_31_waypoints[] = {
+    {-439, 126, 64},
+    {-415, -66, 43},
+    {-565, -156, 38},
+    {-710, -195, 37},
+    {-806, -35, 38},
+    {-863, 130, 58},
+    {-807, 208, 75},
+    {-623, 258, 81},
+    {-545, 190, 73},
+};
+
+static constexpr Vec3 route_32_waypoints[] = {
+    {-1354, 2294, 42},
+    {-1409, 2417, 27},
+    {-1669, 2395, 33},
+    {-1552, 2307, 50},
+    {-1518, 2153, 55},
+    {-1469, 2148, 55},
+};
+
+static constexpr Vec3 route_33_waypoints[] = {
+    {2930, 4457, 47},
+    {2976, 4641, 52},
+    {2860, 4776, 49},
+    {2764, 4919, 33},
+    {2772, 4626, 45},
+};
+
+static constexpr Vec3 route_34_waypoints[] = {
+    {480, 869, 198},
+    {612, 784, 203},
+    {787, 882, 221},
+    {959, 830, 199},
+    {1032, 699, 159},
+    {1071, 760, 154},
+    {1236, 1011, 143},
+    {1154, 1150, 171},
+    {1170, 1364, 151},
+    {1039, 1607, 168},
+    {954, 1728, 165},
+    {902, 1719, 167},
+    {661, 1749, 190},
+    {390, 1739, 238},
+    {198, 1672, 231},
+    {146, 1594, 229},
+    {193, 1440, 239},
+    {362, 998, 210},
+};
+
+static constexpr Vec3 route_35_waypoints[] = {
+    {1137, 421, 83},
+    {1383, 661, 80},
+    {1569, 954, 78},
+    {1663, 1226, 85},
+    {1682, 1279, 86},
+    {1731, 1487, 85},
+    {2016, 1504, 75},
+    {2084, 1404, 75},
+    {2319, 1103, 79},
+    {2522, 624, 107},
+    {2480, -34, 93},
+    {2105, -588, 95},
+    {1514, -1007, 57},
+    {1438, -1043, 55},
+    {1334, -1092, 52},
+    {1181, -1145, 45},
+    {1091, -1075, 40},
+    {1069, -1009, 33},
+    {824, -646, 41},
+    {751, -596, 36},
+    {589, -400, 43},
+    {614, -353, 43},
+    {698, -190, 46},
+    {966, 240, 79},
+};
+
+static constexpr Vec3 route_36_waypoints[] = {
+    {1130, 214, 81},
+    {1007, 18, 81},
+    {1110, -60, 81},
+    {1250, 161, 81},
+};
+
+static constexpr RaceRoute routes[37] = {
+    {"Airfield Track", 285, {1254, 3020, 43}, route_0_waypoints, sizeof(route_0_waypoints)/sizeof(route_0_waypoints[0])},
+    {"Autopia Pkwy", 272, {96, -2212, 5}, route_1_waypoints, sizeof(route_1_waypoints)/sizeof(route_1_waypoints[0])},
+    {"Buccaneer Way", 178, {1191, -3202, 6}, route_2_waypoints, sizeof(route_2_waypoints)/sizeof(route_2_waypoints[0])},
+    {"CHU", 354, {-3086, 1119, 20}, route_3_waypoints, sizeof(route_3_waypoints)/sizeof(route_3_waypoints[0])},
+    {"East Joshua Road", 309, {2448, 3784, 41}, route_4_waypoints, sizeof(route_4_waypoints)/sizeof(route_4_waypoints[0])},
+    {"El Burro Blvd", 283, {1401, -2620, 45}, route_5_waypoints, sizeof(route_5_waypoints)/sizeof(route_5_waypoints[0])},
+    {"Elgin Ave", 338, {454, -381, 46}, route_6_waypoints, sizeof(route_6_waypoints)/sizeof(route_6_waypoints[0])},
+    {"Mt Haan Dr", 281, {786, 1279, 360}, route_7_waypoints, sizeof(route_7_waypoints)/sizeof(route_7_waypoints[0])},
+    {"Galileo Park", 249, {-413, 1170, 325}, route_8_waypoints, sizeof(route_8_waypoints)/sizeof(route_8_waypoints[0])},
+    {"Glory Way", 333, {717, -349, 42}, route_9_waypoints, sizeof(route_9_waypoints)/sizeof(route_9_waypoints[0])},
+    {"GRAPES", 327, {2588, 4296, 41}, route_10_waypoints, sizeof(route_10_waypoints)/sizeof(route_10_waypoints[0])},
+    {"Grove St", 319, {169, -1819, 27}, route_11_waypoints, sizeof(route_11_waypoints)/sizeof(route_11_waypoints[0])},
+    {"Hanger Way", 263, {1006, -2514, 28}, route_12_waypoints, sizeof(route_12_waypoints)/sizeof(route_12_waypoints[0])},
+    {"Joshua Rd", 282, {1054, 3234, 38}, route_13_waypoints, sizeof(route_13_waypoints)/sizeof(route_13_waypoints[0])},
+    {"StreetRaces/Joshua Rd - Grand Senora Desert Race", 119, {326, 3423, 36}, route_14_waypoints, sizeof(route_14_waypoints)/sizeof(route_14_waypoints[0])},
+    {"Kortz Dr", 353, {-2317, 431, 174}, route_15_waypoints, sizeof(route_15_waypoints)/sizeof(route_15_waypoints[0])},
+    {"Marlowe Dr", 249, {657, 679, 129}, route_16_waypoints, sizeof(route_16_waypoints)/sizeof(route_16_waypoints[0])},
+    {"MIRR", 271, {1011, -766, 57}, route_17_waypoints, sizeof(route_17_waypoints)/sizeof(route_17_waypoints[0])},
+    {"Mutiny Rd", 54, {-558, -1795, 22}, route_18_waypoints, sizeof(route_18_waypoints)/sizeof(route_18_waypoints[0])},
+    {"New Empire Way", 149, {-1002, -2530, 14}, route_19_waypoints, sizeof(route_19_waypoints)/sizeof(route_19_waypoints[0])},
+    {"Redwood Track Race", 2, {1194, 2399, 63}, route_20_waypoints, sizeof(route_20_waypoints)/sizeof(route_20_waypoints[0])},
+    {"RGLEN", 246, {-1459, 913, 180}, route_21_waypoints, sizeof(route_21_waypoints)/sizeof(route_21_waypoints[0])},
+    {"StreetRaces/Route 68 - Grand Senora Desert Race", 34, {1941, 2693, 42}, route_22_waypoints, sizeof(route_22_waypoints)/sizeof(route_22_waypoints[0])},
+    {"StreetRaces/Runway1 - Los Santos International Airport Race", 150, {-1345, -2380, 14}, route_23_waypoints, sizeof(route_23_waypoints)/sizeof(route_23_waypoints[0])},
+    {"SANCHIA", 194, {2583, 4910, 36}, route_24_waypoints, sizeof(route_24_waypoints)/sizeof(route_24_waypoints[0])},
+    {"SANDY", 300, {2011, 3665, 33}, route_25_waypoints, sizeof(route_25_waypoints)/sizeof(route_25_waypoints[0])},
+    {"Seaview Rd", 312, {2089, 4682, 40}, route_26_waypoints, sizeof(route_26_waypoints)/sizeof(route_26_waypoints[0])},
+    {"Senora Fwy", 13, {2676, 4643, 39}, route_27_waypoints, sizeof(route_27_waypoints)/sizeof(route_27_waypoints[0])},
+    {"StreetRaces/Senora Fwy - Mount Chiliad Race", 68, {1596, 6448, 25}, route_28_waypoints, sizeof(route_28_waypoints)/sizeof(route_28_waypoints[0])},
+    {"StreetRaces/Senora Way - Davis Quartz Race", 293, {2699, 2776, 38}, route_29_waypoints, sizeof(route_29_waypoints)/sizeof(route_29_waypoints[0])},
+    {"StreetRaces/Smoke Tree Rd - Grand Senora Desert Race", 11, {2197, 3344, 45}, route_30_waypoints, sizeof(route_30_waypoints)/sizeof(route_30_waypoints[0])},
+    {"Spanish Ave", 267, {-416, 106, 64}, route_31_waypoints, sizeof(route_31_waypoints)/sizeof(route_31_waypoints[0])},
+    {"Tongva Dr", 359, {-1352, 2161, 52}, route_32_waypoints, sizeof(route_32_waypoints)/sizeof(route_32_waypoints[0])},
+    {"Union Rd", 295, {2844, 4469, 48}, route_33_waypoints, sizeof(route_33_waypoints)/sizeof(route_33_waypoints[0])},
+    {"BAYTRE", 253, {443, 869, 197}, route_34_waypoints, sizeof(route_34_waypoints)/sizeof(route_34_waypoints[0])},
+    {"CHIL", 315, {1141, 327, 90}, route_35_waypoints, sizeof(route_35_waypoints)/sizeof(route_35_waypoints[0])},
+    {"StreetRaces/Vinewood Park Dr - Vinewood Racetrack Race", 147, {1138, 278, 80}, route_36_waypoints, sizeof(route_36_waypoints)/sizeof(route_36_waypoints[0])},
+};
+static constexpr unsigned route_count = 37;
+} // namespace street_races_data
+static const int JUMLAH_RUTE=int(street_races_data::route_count)+1; // 0 = keliling map
+// Lingkar luar searah jarum jam, jalan aspal utama. Koordinat perkiraan.
+static const street_races_data::Vec3 KELILING[]={
+    {-280,-2190,10},                                                        // start, dekat pelabuhan
+    {-700,-2100,14},{-1030,-2500,20},{-1030,-2730,14},{-760,-2300,15},      // bandara LSIA
+    {-700,-1750,29},{-700,-1150,11},{-1150,-700,11},                        // naik ke Del Perro
+    {-1750,-590,11},{-2200,-350,13},{-2700,-50,16},{-3030,250,14},          // Great Ocean Hwy
+    {-3000,800,18},{-3100,1300,20},{-2900,1850,28},{-2680,2300,19},         // pantai barat
+    {-2600,2800,6},{-2550,3500,13},{-2300,4100,36},{-2000,4500,57},         // lewat Fort Zancudo
+    {-1500,4950,62},{-950,5420,37},{-400,5950,32},{100,6520,31},            // Paleto Bay
+    {800,6500,23},{1600,6400,27},{2250,5950,49},{2600,5200,44},             // pantai utara
+    {2750,4450,47},{2900,3900,52},{2750,3250,55},{2450,2900,42},            // Senora Fwy
+    {2100,2500,52},{1850,1950,63},{1650,1200,84},{2000,700,98},             // turun ke selatan
+    {2500,350,97},{2300,-350,93},{1700,-950,70},{1150,-1200,40},            // Palomino Fwy
+    {800,-1200,45},{250,-1200,38},{50,-1700,29},{-50,-2100,11}};            // pulang ke pelabuhan
+static int ruteAktif=0;
+static street_races_data::RaceRoute ruteTerpilih(){
+    if(!ruteAktif)return {"Keliling Map (lingkar luar)",0,KELILING[0],KELILING,unsigned(sizeof(KELILING)/sizeof(KELILING[0]))};
+    return street_races_data::routes[ruteAktif-1];
+}
+// Titik ke-k sepanjang balapan. k terus naik (tidak kembali ke nol tiap putaran).
+static const float* titik(int k){
+    static float xyz[4][3]; static int giliranBuf=0;
+    const auto r=ruteTerpilih(); const int n=int(r.waypoint_count);
+    const auto& a=r.waypoints[0];
+    // lewati titik pertama kalau menempel di garis start
+    const int geser=(a.x-r.meet.x)*(a.x-r.meet.x)+(a.y-r.meet.y)*(a.y-r.meet.y)<40.0f*40.0f?1:0;
+    const auto& v=r.waypoints[(k+geser+n)%n];
+    float* o=xyz[giliranBuf=(giliranBuf+1)%4];
+    o[0]=v.x;o[1]=v.y;o[2]=v.z;return o;
+}
+static float jarakDatar(const float* a,const float* b){return __builtin_sqrtf((a[0]-b[0])*(a[0]-b[0])+(a[1]-b[1])*(a[1]-b[1]));}
+static float panjangRute(){
+    const int n=int(ruteTerpilih().waypoint_count); float t=0;
+    for(int k=0;k<n;++k)t+=jarakDatar(titik(k),titik(k+1));
+    return t;
+}
+static const float* titikMulai(){
+    static float xyz[3]; const auto r=ruteTerpilih();
+    xyz[0]=r.meet.x;xyz[1]=r.meet.y;xyz[2]=r.meet.z;return xyz;
+}
 
 static int mobil[JUMLAH],sopir[JUMLAH],blip[JUMLAH],tahap[BALAP],kena[BALAP];
 static int penembak[POL],sasaran[POL];
@@ -49,7 +637,7 @@ struct V3{float x,y,z;};
 static const char* const NAMA[BALAP]={"Zarko Velmir","Aurel Kavasta","Nikos Drevanne","Ilya Sorovik","Tavian Orlo",
     "Kaelo Marindu","Renzo Valtieri","Osric Vandhel","Mirae Solunda","Dario Quesvel","Yusra Almazir","Bjorn Kaldvik",
     "Lucan Ferrose","Anzu Hiraveld","Sevka Dunarov","Teodor Wyndmar","Ravi Azhkent","Elio Castamar","Freya Nordlun","Jax Obrennan"};
-enum Fase{SANTAI,MENU,HITUNG,BALAPAN};
+enum Fase{SANTAI,PILIH_RUTE,MENU,HITUNG,BALAPAN};
 static Fase fase=SANTAI;
 static int bandar=0,pilihan=0,jagoan=-1,nonton=-1,mobilPemain=0;
 static uint32_t waktuGo=0,matiSejak=0,pesanSampai=0;
@@ -84,8 +672,15 @@ static const uint32_t JEDA_TANGKAP=90000; // jarak minimal antar penangkapan
 static bool bisaTangkap(uint32_t now){return now>=gugurBerikut&&sisaElim>0;}
 static const float* tujuan(int i){return titik(tahap[i]);}
 // NOS, senjata pelumpuh, dan urutan balap
-static const int NEON[7][3]={{0,255,255},{255,0,255},{0,255,60},{255,40,0},{40,80,255},{255,220,0},{150,0,255}};
-static uint32_t nosSampai[BALAP],nosBoleh[BALAP],lajuBerikut=0,gantiSasaran[POL];
+static const int NEON[10][3]={{30,80,255},{255,20,10},{0,255,60},{150,0,255},{255,60,170},
+    {255,185,20},{190,225,255},{0,255,255},{255,110,0},{255,0,255}};
+// Cat unik tiap mobil (ID warna GTA) dan RGB-nya untuk notifikasi.
+static const int CAT[BALAP]={111,27,38,89,92,64,70,37,135,145,4,53,28,73,88,137,71,138,125,12};
+static const int CAT_RGB[BALAP][3]={{245,245,245},{230,30,30},{255,130,0},{255,230,0},{140,255,50},
+    {40,90,255},{80,190,255},{215,175,80},{255,40,150},{150,70,255},{185,190,200},{30,150,80},
+    {210,30,60},{30,120,200},{250,200,40},{255,135,190},{120,80,180},{245,160,30},{60,190,110},{140,140,140}};
+static uint32_t nosSampai[BALAP],nosBoleh[BALAP],lajuBerikut=0,majuSejak[BALAP];
+static int nMacet=0;
 static int sinarUnit=-1,sinarSasaran=-1; static uint32_t sinarSampai=0,sinarBerikut=0;
 static float rusak[BALAP][4],rusakLot[BALAP][4];
 static V3 lajuLalu[BALAP]; static uint32_t cekTabrak[BALAP];
@@ -122,7 +717,7 @@ static V3 offset(int e,float x,float y,float z){
 }
 static void rawatTanda(){
     if(tanda&&ya(call<DOES_BLIP_EXIST>(tanda)))return;
-    tanda=int(call<ADD_BLIP_FOR_COORD>(bits(RUTE[0][0]),bits(RUTE[0][1]),bits(RUTE[0][2])));
+    tanda=int(call<ADD_BLIP_FOR_COORD>(bits(titikMulai()[0]),bits(titikMulai()[1]),bits(titikMulai()[2])));
     if(!tanda)return;
     call<SET_BLIP_SPRITE>(tanda,38);call<SET_BLIP_COLOUR>(tanda,5);
     beriNama(tanda,"Start / Finis Balap Liar");
@@ -149,8 +744,6 @@ static void umumkan(int i,const char* judul){
 }
 static void kosongkanKabar(){kepala=isiAntre=0;kabarMulai=0;}
 static void gambarKabar(uint32_t now){
-    static const int RGB[10][3]={{170,170,170},{230,30,30},{255,130,0},{255,220,0},{120,255,60},
-        {40,90,255},{80,190,255},{240,190,40},{255,60,180},{170,80,255}};
     if(!isiAntre)return;
     if(!kabarMulai)kabarMulai=now;
     const uint32_t lama=now-kabarMulai;
@@ -158,7 +751,7 @@ static void gambarKabar(uint32_t now){
     // 300 ms masuk, 300 ms keluar: memudar, membesar, dan bergeser.
     float k=lama<300?lama/300.0f:lama>2700?(3000-lama)/300.0f:1.0f;
     k=k*k*(3.0f-2.0f*k);
-    const Kabar& a=antre[kepala]; const int* w=RGB[a.i%10];
+    const Kabar& a=antre[kepala]; const int* w=CAT_RGB[a.i];
     const int alfa=int(255*k); const float geser=(1.0f-k)*(lama<300?0.06f:-0.06f),besar=0.8f+0.2f*k;
     call<SET_TEXT_CENTRE>(1); tulis(a.judul,0.5f,0.40f+geser,0.65f*besar,255,255,255,alfa);
     call<SET_TEXT_CENTRE>(1); tulis(MOBIL[a.i],0.5f,0.45f+geser,1.0f*besar,w[0],w[1],w[2],alfa);
@@ -290,9 +883,11 @@ static void lepas(){
     }
     aktif=false;
 }
+static float jelajah[BALAP]; // kecepatan jelajah terakhir yang dikirim ke AI
 static void jalankan(int i){
+    jelajah[i]=NGEBUT;
     const float* c=tujuan(i);
-    call<TASK_VEHICLE_DRIVE_TO_COORD_LONGRANGE>(sopir[i],mobil[i],bits(c[0]),bits(c[1]),bits(c[2]),bits(NGEBUT),524348,bits(20.0f));
+    call<TASK_VEHICLE_DRIVE_TO_COORD_LONGRANGE>(sopir[i],mobil[i],bits(c[0]),bits(c[1]),bits(c[2]),bits(NGEBUT),524348,bits(5.0f));
 }
 static int orang(int v,uint32_t model,int kursi){
     const int o=int(call<CREATE_PED_INSIDE_VEHICLE>(v,4,model,kursi,0,0));
@@ -305,7 +900,6 @@ static void senjata(int o,uint32_t s){
     call<GIVE_WEAPON_TO_PED>(o,s,9999,0,1);call<SET_PED_ACCURACY>(o,60);kebal(o,1);
 }
 static void modif(int v,int i){
-    static const int WARNA[10]={12,27,38,42,55,64,70,88,135,145};
     call<SET_VEHICLE_MOD_KIT>(v,0);
     call<SET_VEHICLE_WHEEL_TYPE>(v,7); // velg high-end
     // spoiler, bodykit, suspensi (15), velg (23), livery (48). Tanpa mesin/rem/transmisi/turbo.
@@ -317,9 +911,9 @@ static void modif(int v,int i){
     }
     const int nl=int(call<GET_VEHICLE_LIVERY_COUNT>(v));
     if(nl>0)call<SET_VEHICLE_LIVERY>(v,i%nl);
-    call<SET_VEHICLE_COLOURS>(v,WARNA[i%10],WARNA[(i+3)%10]);
+    call<SET_VEHICLE_COLOURS>(v,CAT[i],CAT[(i+7)%BALAP]);
     for(int k=0;k<4;++k)call<SET_VEHICLE_NEON_ENABLED>(v,k,1);
-    const int* c=NEON[i%7];
+    const int* c=NEON[i%10];
     call<SET_VEHICLE_NEON_COLOUR>(v,c[0],c[1],c[2]);
 }
 static int buatKendaraan(uint32_t model,const V3& p,float arah){
@@ -352,7 +946,8 @@ static bool munculkan(){
     for(int j=0;j<POL;++j)tembakPol[j]=0;
     for(int j=0;j<HP;++j){tembakHeli[j]=reloadHeli[j]=0;bidik[j]=-1;}
     slotHeli=0;giliran=0;
-    for(int i=0;i<BALAP;++i)diamSejak[i]=0;
+    nMacet=0;
+    for(int i=0;i<BALAP;++i)majuSejak[i]=0;
     for(int i=0;i<BALAP;++i){turunKeluar[i]=false;nosSampai[i]=nosBoleh[i]=naikSampai[i]=0;
         peringkat[i]=i;naik[i]=0;barisY[i]=0.30f+i*0.033f;}
     sinarSasaran=-1;sinarBerikut=0;lajuBerikut=0;urutCek=0;
@@ -398,13 +993,18 @@ static void mulaiKejar(uint32_t now){
 static int rnd(int n);
 static int pilihBuron(uint32_t now);
 // Titik jalan di depan pembalap t, di luar pandangan.
+static float jarakBlokade(){const float j=panjangRute()*0.3f;return j<180.0f?180.0f:j>400.0f?400.0f:j;}
 static bool posDepan(int t,float jauh,V3& p,float& arah){
-    const V3 m=posisi(mobil[t]);const float* c=tujuan(t);
-    const float dx=c[0]-m.x,dy=c[1]-m.y,d=__builtin_sqrtf(dx*dx+dy*dy);
-    if(d<1.0f)return false;
-    if(!titikJalan({m.x+dx/d*jauh,m.y+dy/d*jauh,m.z},p,arah))return false;
-    if(jarak2(p,posisi(ped()))<220.0f*220.0f)return false;
-    for(int i=0;i<BALAP;++i)if(balapHidup(i)&&jarak2(p,posisi(mobil[i]))<200.0f*200.0f)return false;
+    const V3 m=posisi(mobil[t]); float a[3]={m.x,m.y,m.z},sisa=jauh;
+    for(int k=tahap[t];k<tahap[t]+40;++k){ // telusuri rute sejauh "jauh"
+        const float* c=titik(k); const float d=jarakDatar(a,c);
+        if(d>=sisa&&d>0.0f){const float f=sisa/d;for(int q=0;q<3;++q)a[q]+=(c[q]-a[q])*f;sisa=0;break;}
+        sisa-=d; for(int q=0;q<3;++q)a[q]=c[q];
+    }
+    if(sisa>0||!titikJalan({a[0],a[1],a[2]},p,arah))return false;
+    const float aman=jauh*0.5f;
+    if(jarak2(p,posisi(ped()))<aman*aman)return false;
+    for(int i=0;i<BALAP;++i)if(balapHidup(i)&&jarak2(p,posisi(mobil[i]))<aman*aman)return false;
     return true;
 }
 static void hapusUnit(int j){
@@ -462,10 +1062,10 @@ static void tambahBlokade(uint32_t now){
     int u[BALAP];const int n=urutBelakang(u);
     V3 p;float arah=0;bool dapat=false;
     for(int k=0;k<n&&k<4&&!dapat;++k){
-        if(!posDepan(u[k],400.0f,p,arah))continue;
+        if(!posDepan(u[k],jarakBlokade(),p,arah))continue;
         dapat=true;
         for(int j=0;j<BLOK;++j) // jangan menumpuk dengan blokade lain
-            if(ada(mobil[BALAP+j])&&jarak2(p,posisi(mobil[BALAP+j]))<300.0f*300.0f){dapat=false;break;}
+            if(ada(mobil[BALAP+j])&&jarak2(p,posisi(mobil[BALAP+j]))<jarakBlokade()*jarakBlokade()*0.5f){dapat=false;break;}
     }
     if(!dapat)return;
     static const float SAMPING[3]={-5.0f,5.0f,-10.0f};
@@ -806,17 +1406,13 @@ static bool adaBenda(int v,float x0,float y0,float x1,float y1,int jenis){
     return kenaSinar!=0;
 }
 static void bantuSetir(int i,uint32_t now){
-    if(now-cekSetir[i]<150||mogokSampai[i])return;
+    if(now-cekSetir[i]<300||mogokSampai[i])return;
     cekSetir[i]=now;
     const int v=mobil[i];
     const float laju=real(uint32_t(call<GET_ENTITY_SPEED>(v)));
     if(laju<8.0f)return;
     const float pandang=10.0f+laju*0.6f; // makin kencang makin jauh melihat
     float dorong=0.0f;
-    if(adaBenda(v,0,2.5f,0,pandang,2)){ // mobil di depan: ambil sisi yang kosong
-        if(!adaBenda(v,-1.0f,1.0f,-4.0f,pandang,1|2|16))dorong=-1.2f;
-        else if(!adaBenda(v,1.0f,1.0f,4.0f,pandang,1|2|16))dorong=1.2f;
-    }
     // Pembatas atau tembok di samping / serong depan.
     const bool kiri=adaBenda(v,0,1.0f,-2.6f,1.0f,1|16)||adaBenda(v,-0.9f,2.0f,-2.6f,pandang*0.6f,1|16);
     const bool kanan=adaBenda(v,0,1.0f,2.6f,1.0f,1|16)||adaBenda(v,0.9f,2.0f,2.6f,pandang*0.6f,1|16);
@@ -825,7 +1421,167 @@ static void bantuSetir(int i,uint32_t now){
     if(dorong!=0.0f)
         call<APPLY_FORCE_TO_ENTITY>(v,1,bits(dorong),bits(0.0f),bits(0.0f),bits(0.0f),bits(0.0f),bits(0.0f),0,1,1,1,0,1);
 }
-// Dipanggil tiap frame: sinar, NOS, dan laju tiap pembalap yang berubah-ubah.
+// ---------- AI lalu lintas: antre, menyalip, jalur sempit ----------
+// Gaya: 0 agresif, 1 seimbang, 2 defensif, 3 pengejar.
+static int salip[BALAP],salipTarget[BALAP];
+static uint32_t salipSampai[BALAP],salipBoleh[BALAP],cekSempit[BALAP],mundurSampai[BALAP],laluBerikut=0;
+static bool sempit[BALAP]; static float dasar[BALAP]; static V3 zonaMacet[8];
+static void resetLalu(){
+    for(int i=0;i<BALAP;++i){salip[i]=0;sempit[i]=false;salipSampai[i]=salipBoleh[i]=cekSempit[i]=mundurSampai[i]=0;
+        dasar[i]=(140+(i*7)%16)*0.44704f;jelajah[i]=NGEBUT;diamSejak[i]=0;}
+    laluBerikut=0;
+}
+static bool diZona(const V3& p,float radius){
+    for(int k=0;k<nMacet&&k<8;++k)if(jarak2(p,zonaMacet[k])<radius*radius)return true;
+    return false;
+}
+static bool diJalan(const V3& p){return ya(call<IS_POINT_ON_ROAD>(bits(p.x),bits(p.y),bits(p.z),0));}
+static void aturJelajah(int i,float v){
+    const float beda=v-jelajah[i];
+    if(beda<1.0f&&beda>-1.0f)return;
+    jelajah[i]=v;call<SET_DRIVE_TASK_CRUISE_SPEED>(sopir[i],bits(v));
+}
+static void aturLalu(uint32_t now){
+    if(now<laluBerikut)return;
+    laluBerikut=now+200;
+    const bool ganti=now>=lajuBerikut; if(ganti)lajuBerikut=now+8000;
+    V3 p[BALAP];float fx[BALAP],fy[BALAP],laju[BALAP];bool ikut[BALAP];
+    for(int i=0;i<BALAP;++i){
+        ikut[i]=balapHidup(i);if(!ikut[i])continue;
+        p[i]=posisi(mobil[i]);
+        const float h=real(uint32_t(call<GET_ENTITY_HEADING>(mobil[i])))*0.0174533f;
+        fx[i]=-__builtin_sinf(h);fy[i]=__builtin_cosf(h);
+        laju[i]=real(uint32_t(call<GET_ENTITY_SPEED>(mobil[i])));
+    }
+    int sedangSalip=0;for(int i=0;i<BALAP;++i)if(ikut[i]&&salip[i])++sedangSalip;
+    for(int i=0;i<BALAP;++i){
+        if(!ikut[i]||mogokSampai[i])continue;
+        const int v=mobil[i],gaya=i%4;
+        // Mobil terdekat di depan (jalur sama) dan pengejar di belakang.
+        int depan=-1,diam_=0;float fd=60.0f;bool dikejar=false;
+        for(int k=0;k<BALAP;++k){
+            if(k==i||!ikut[k])continue;
+            const float dx=p[k].x-p[i].x,dy=p[k].y-p[i].y,dz=p[k].z-p[i].z;
+            if(dz>6.0f||dz<-6.0f)continue;
+            if(dx*dx+dy*dy<30.0f*30.0f&&laju[k]<4.0f)++diam_;
+            const float f=dx*fx[i]+dy*fy[i],l=dx*fy[i]-dy*fx[i]; // l positif = kanan
+            if(l<-2.8f||l>2.8f)continue;
+            if(f>0&&f<fd){fd=f;depan=k;}
+            if(f<0&&f>-12.0f)dikejar=true;
+        }
+        // Titik macet (mis. jembatan) diingat dan berikutnya dilewati satu per satu.
+        if(diam_>=4&&laju[i]<4.0f&&now-mulai>15000&&!diZona(p[i],150.0f))zonaMacet[nMacet++%8]=p[i];
+        if(now>=cekSempit[i]){ // pagar dekat di kiri DAN kanan = jalur sempit
+            cekSempit[i]=now+600;
+            sempit[i]=adaBenda(v,0,0,-7.0f,0,1|16)&&adaBenda(v,0,0,7.0f,0,1|16);
+        }
+        const bool rapat=sempit[i]||diZona(p[i],120.0f);
+        if(ganti)dasar[i]=(140+(i*7)%16+rnd(8)+peringkat[i]/2)*0.44704f;
+        float target=dasar[i];
+        if(nosSampai[i])target=NOS;
+        if(gaya==2&&dikejar)target+=2.0f;
+        if(gaya==3&&peringkat[i]>4)target+=3.0f;
+        if(rapat&&target>32.0f)target=32.0f;
+        else if(diZona(p[i],260.0f)&&target>40.0f)target=40.0f; // melambat bertahap sebelum titik sempit
+        // Selesai atau batal menyalip.
+        if(salip[i]){
+            const int k=salipTarget[i];
+            bool selesai=rapat||now>=salipSampai[i]||!ikut[k];
+            if(!selesai)selesai=(p[k].x-p[i].x)*fx[i]+(p[k].y-p[i].y)*fy[i]<-6.0f
+                ||adaBenda(v,0,1.0f,salip[i]*3.0f,5.0f,1|2|16);
+            if(selesai){salip[i]=0;--sedangSalip;}
+        }
+        // Mulai menyalip: maksimal 3 mobil sekaligus, peluang sesuai gaya.
+        static const int PELUANG[4]={60,35,12,50};
+        static const uint32_t JEDA[4]={4000,7000,11000,5000};
+        if(!salip[i]&&!rapat&&sedangSalip<3&&depan>=0&&fd>6.0f&&fd<30.0f&&laju[i]>12.0f
+            &&now>=salipBoleh[i]&&rnd(100)<PELUANG[gaya]){
+            salipBoleh[i]=now+JEDA[gaya];
+            const int awal=rnd(2)?1:-1;
+            for(int n=0;n<2;++n){
+                const int sisi=n?-awal:awal;
+                bool kosong=true;
+                for(int k=0;k<BALAP&&kosong;++k){
+                    if(k==i||!ikut[k])continue;
+                    const float dx=p[k].x-p[i].x,dy=p[k].y-p[i].y;
+                    const float f=dx*fx[i]+dy*fy[i],l=(dx*fy[i]-dy*fx[i])*sisi;
+                    if(l>2.0f&&l<6.5f&&f>-8.0f&&f<35.0f)kosong=false;
+                }
+                if(!kosong||!diJalan(offset(v,sisi*4.0f,12.0f,0))||!diJalan(offset(v,sisi*4.0f,25.0f,0))
+                    ||adaBenda(v,sisi*1.0f,1.0f,sisi*4.5f,25.0f,1|2|16))continue;
+                salip[i]=sisi;salipTarget[i]=depan;salipSampai[i]=now+5000;++sedangSalip;
+                break;
+            }
+        }
+        bool menyamping=false;
+        if(salip[i]){
+            target+=4.0f;
+            const int k=salipTarget[i];
+            const float l=((p[k].x-p[i].x)*fy[i]-(p[k].y-p[i].y)*fx[i])*salip[i];
+            menyamping=l<-2.2f; // sudah cukup ke samping
+            if(l>-3.2f)call<APPLY_FORCE_TO_ENTITY>(v,1,bits(salip[i]*1.1f),bits(0.0f),bits(0.0f),
+                bits(0.0f),bits(0.0f),bits(0.0f),0,1,1,1,0,1);
+        }
+        // Antre: makin dekat mobil depan, makin pelan (tidak mendorong).
+        const float aman=rapat?26.0f:16.0f;
+        if(depan>=0&&fd<aman&&!menyamping){
+            float ikuti=laju[depan]+(fd-9.0f)*0.6f;
+            if(ikuti<2.0f)ikuti=2.0f;
+            if(ikuti<target)target=ikuti;
+        }
+        aturJelajah(i,target);
+        const float batas=target>laju[i]-6.0f?target:laju[i]-6.0f; // perlambatan bertahap
+        call<SET_ENTITY_MAX_SPEED>(v,bits(batas));
+        // Pemulihan macet tanpa teleport.
+        if(mundurSampai[i]){
+            if(now>=mundurSampai[i]){mundurSampai[i]=0;call<CLEAR_PED_TASKS>(sopir[i]);jalankan(i);}
+            continue;
+        }
+        if(laju[i]>2.0f||now-mulai<6000){diamSejak[i]=0;continue;}
+        if(!diamSejak[i]){diamSejak[i]=now;continue;}
+        const uint32_t lama=now-diamSejak[i];
+        if(lama<4000)continue;
+        // Tertahan blokade atau antrean terlalu lama: tabrakan pasangan itu dimatikan supaya bisa lewat.
+        for(int j=0;j<POL;++j){
+            const int c=mobil[BALAP+j];
+            if(!ada(c)||jarak2(p[i],posisi(c))>12.0f*12.0f)continue;
+            call<SET_ENTITY_NO_COLLISION_ENTITY>(v,c,0);call<SET_ENTITY_NO_COLLISION_ENTITY>(c,v,0);
+        }
+        if(depan>=0&&fd<9.0f){ // sedang antre: tunggu giliran
+            if(lama<12000)continue;
+            call<SET_ENTITY_NO_COLLISION_ENTITY>(v,mobil[depan],0);
+            call<SET_ENTITY_NO_COLLISION_ENTITY>(mobil[depan],v,0);
+        }
+        diamSejak[i]=0;
+        call<SET_VEHICLE_ENGINE_ON>(v,1,1,0);
+        if(adaBenda(v,0,2.0f,0,7.0f,1|2|16)&&!adaBenda(v,0,-2.0f,0,-7.0f,1|2|16)){ // mundur dulu
+            call<TASK_VEHICLE_TEMP_ACTION>(sopir[i],v,rnd(2)?13:14,1500);
+            mundurSampai[i]=now+1800;
+        }else jalankan(i);
+    }
+}
+// Semburan api poligon dari dua knalpot: warna persis neon, inti terang, ujung berkedip.
+static void segitiga(const V3& a,const V3& b,const V3& c,int r,int g,int bl,int alfa){
+    call<DRAW_POLY>(bits(a.x),bits(a.y),bits(a.z),bits(b.x),bits(b.y),bits(b.z),bits(c.x),bits(c.y),bits(c.z),r,g,bl,alfa);
+    call<DRAW_POLY>(bits(c.x),bits(c.y),bits(c.z),bits(b.x),bits(b.y),bits(b.z),bits(a.x),bits(a.y),bits(a.z),r,g,bl,alfa);
+}
+static void apiKnalpot(int v,const int* w){
+    static const float LINGKAR[6][2]={{1.0f,0.0f},{0.5f,0.866f},{-0.5f,0.866f},{-1.0f,0.0f},{-0.5f,-0.866f},{0.5f,-0.866f}};
+    for(int s=-1;s<=1;s+=2){
+        for(int lapis=0;lapis<3;++lapis){ // luar, tengah, inti
+            const float jari=lapis==0?0.24f:lapis==1?0.16f:0.08f;
+            const float panjang=(lapis==0?1.9f:lapis==1?1.3f:0.7f)*(0.8f+rnd(40)*0.01f);
+            const int campur=lapis==0?0:lapis==1?1:3; // makin ke dalam makin putih
+            const int r=w[0]+(255-w[0])*campur/4,g=w[1]+(255-w[1])*campur/4,b=w[2]+(255-w[2])*campur/4;
+            const int alfa=lapis==0?110:lapis==1?170:235;
+            V3 ring[6];
+            for(int k=0;k<6;++k)ring[k]=offset(v,s*0.45f+LINGKAR[k][0]*jari,-2.35f,0.15f+LINGKAR[k][1]*jari);
+            const V3 ujung=offset(v,s*0.45f+(rnd(11)-5)*0.012f,-2.35f-panjang,0.15f+(rnd(11)-5)*0.012f);
+            for(int k=0;k<6;++k)segitiga(ring[k],ring[(k+1)%6],ujung,r,g,b,alfa);
+        }
+    }
+}
+// Dipanggil tiap frame: sinar, NOS, dan AI tiap pembalap.
 static void efekBalap(uint32_t now){
     if(sinarSasaran>=0&&hidup(mobil[sinarUnit])&&balapHidup(sinarSasaran)){
         const V3 a=posisi(mobil[sinarUnit]),b=posisi(mobil[sinarSasaran]);
@@ -833,60 +1589,46 @@ static void efekBalap(uint32_t now){
             call<DRAW_LINE>(bits(a.x+n*0.15f),bits(a.y),bits(a.z+1.2f),bits(b.x+n*0.15f),bits(b.y),bits(b.z),120,255,120,255);
         call<DRAW_LIGHT_WITH_RANGE>(bits(b.x),bits(b.y),bits(b.z+1.0f),120,255,120,bits(8.0f),bits(6.0f));
     }
-    const bool ganti=now>=lajuBerikut; if(ganti)lajuBerikut=now+8000;
-    call<REQUEST_NAMED_PTFX_ASSET>(ptr("core"));
-    const bool ptfx=ya(call<HAS_NAMED_PTFX_ASSET_LOADED>(ptr("core")));
-    const bool semburan=now>=apiBerikut; if(semburan)apiBerikut=now+60;
+    aturLalu(now);
     const V3 saya=posisi(ped());
     for(int i=0;i<BALAP;++i){
         if(!balapHidup(i))continue;
         const int v=mobil[i];
         cekBenturan(i,now);
         bantuSetir(i,now);
-        // Laju dasar tiap pembalap beda; yang di belakang dapat sedikit tambahan.
-        if(ganti&&!nosSampai[i])call<SET_ENTITY_MAX_SPEED>(v,bits((140+(i*7)%16+rnd(8)+peringkat[i]/2)*0.44704f));
-        const float jalanSkrg=real(uint32_t(call<GET_ENTITY_SPEED>(v)));
-        if(jalanSkrg>2.0f||mogokSampai[i])diamSejak[i]=0; // berhenti tanpa alasan: beri perintah lagi
-        else if(!diamSejak[i])diamSejak[i]=now;
-        else if(now-diamSejak[i]>4000){diamSejak[i]=0;call<SET_VEHICLE_ENGINE_ON>(v,1,1,0);jalankan(i);}
-        if(!nosSampai[i]&&now>=nosBoleh[i]&&!mogokSampai[i]){
-            bool pakai=sinarSasaran==i||khususSasaran==i||(jalanSkrg>25.0f&&rnd(1000)<3);
+        if(!nosSampai[i]&&now>=nosBoleh[i]&&!mogokSampai[i]&&!sempit[i]&&!mundurSampai[i]){
+            const float jalanSkrg=real(uint32_t(call<GET_ENTITY_SPEED>(v)));
+            bool pakai=sinarSasaran==i||khususSasaran==i||(jalanSkrg>25.0f&&(salip[i]||rnd(1000)<3));
             const V3 m=posisi(v);
             for(int j=0;j<POL&&!pakai;++j)
                 pakai=ada(mobil[BALAP+j])&&jarak2(m,posisi(mobil[BALAP+j]))<15.0f*15.0f;
-            if(pakai){
+            if(pakai&&!diZona(m,260.0f)){
                 nosSampai[i]=now+3000;nosBoleh[i]=now+12000;
-                float laju=jalanSkrg+15.0f;
-                if(laju>NOS)laju=NOS;
-                call<SET_ENTITY_MAX_SPEED>(v,bits(NOS));
-                call<SET_VEHICLE_FORWARD_SPEED>(v,bits(laju));
+                // dorongan awal hanya kalau depan kosong
+                if(!adaBenda(v,0,2.5f,0,30.0f,2))call<SET_VEHICLE_FORWARD_SPEED>(v,bits(jalanSkrg+10.0f>NOS?NOS:jalanSkrg+10.0f));
             }
         }
         if(!nosSampai[i])continue;
-        if(now>=nosSampai[i]){nosSampai[i]=0;call<SET_ENTITY_MAX_SPEED>(v,bits(NGEBUT));continue;}
-        if(jarak2(saya,posisi(v))>150.0f*150.0f)continue; // terlalu jauh untuk terlihat
-        const int* w=NEON[i%7]; const V3 k=offset(v,0,-2.6f,0.2f);
-        call<DRAW_LIGHT_WITH_RANGE>(bits(k.x),bits(k.y),bits(k.z),w[0],w[1],w[2],bits(5.0f),bits(10.0f));
-        if(!ptfx||!semburan)continue;
-        const float besar=1.6f+rnd(8)*0.1f; // api berkedip
-        for(int s=-1;s<=1;s+=2){ // dua knalpot
-            call<USE_PARTICLE_FX_ASSET>(ptr("core"));
-            call<SET_PARTICLE_FX_NON_LOOPED_COLOUR>(bits(w[0]/255.0f),bits(w[1]/255.0f),bits(w[2]/255.0f));
-            call<START_PARTICLE_FX_NON_LOOPED_ON_ENTITY>(ptr("veh_backfire"),v,bits(s*0.45f),bits(-2.3f),bits(0.15f),
-                bits(0.0f),bits(0.0f),bits(0.0f),bits(besar),0,0,0);
-        }
+        if(now>=nosSampai[i]){nosSampai[i]=0;continue;}
+        if(jarak2(saya,posisi(v))>120.0f*120.0f)continue; // terlalu jauh untuk terlihat
+        const int* w=NEON[i%10]; const V3 k=offset(v,0,-2.8f,0.2f);
+        apiKnalpot(v,w);
+        call<DRAW_LIGHT_WITH_RANGE>(bits(k.x),bits(k.y),bits(k.z),w[0],w[1],w[2],bits(5.0f),bits(8.0f));
     }
 }
 // Bandar taruhan berdiri di bendera start.
 static void rawatBandar(const V3& v){
-    const float dx=v.x-RUTE[0][0],dy=v.y-RUTE[0][1],d=dx*dx+dy*dy;
+    const float* awal=titikMulai();
+    const float dx=v.x-awal[0],dy=v.y-awal[1],d=dx*dx+dy*dy;
     if(ada(bandar)){
         if(fase==SANTAI&&d>400.0f*400.0f){call<SET_PED_AS_NO_LONGER_NEEDED>(ptr(&bandar));bandar=0;}
         return;
     }
     bandar=0;
     V3 p; float arah;
-    if(d>150.0f*150.0f||!muat(SOPIR)||!titikJalan({RUTE[0][0],RUTE[0][1],RUTE[0][2]},p,arah))return;
+    if(d>150.0f*150.0f||!muat(SOPIR)||!titikJalan({awal[0],awal[1],awal[2]},p,arah))return;
+    const float* c=titik(0);
+    if(-__builtin_sinf(arah*0.0174533f)*(c[0]-p.x)+__builtin_cosf(arah*0.0174533f)*(c[1]-p.y)<0)arah+=180.0f;
     bandar=int(call<CREATE_PED>(4,SOPIR,bits(p.x),bits(p.y),bits(p.z),bits(arah),0,0));
     if(!bandar)return;
     kebal(bandar,1);call<SET_BLOCKING_OF_NON_TEMPORARY_EVENTS>(bandar,1);
@@ -895,6 +1637,20 @@ static void rawatBandar(const V3& v){
     tanda=int(call<ADD_BLIP_FOR_COORD>(bits(p.x),bits(p.y),bits(p.z)));
     if(tanda){call<SET_BLIP_SPRITE>(tanda,38);call<SET_BLIP_COLOUR>(tanda,5);beriNama(tanda,"Start / Finis Balap Liar");}
 }
+static void daftarRute(){
+    static char t[64];
+    sambungAngka(sambung(sambungAngka(sambung(t,"PILIH LOKASI  "),ruteAktif+1),"/"),JUMLAH_RUTE);
+    tulis(t,0.30f,0.16f,0.48f,255,220,0);
+    tulis("Atas/bawah: ganti. Kanan: pilih. Kiri: batal",0.30f,0.21f,0.34f,255,255,255);
+    const int awal=(ruteAktif/8)*8,simpan=ruteAktif;
+    for(int j=0;j<8&&awal+j<JUMLAH_RUTE;++j){
+        ruteAktif=awal+j;const char* nama=ruteTerpilih().name;ruteAktif=simpan;
+        const bool s=awal+j==simpan;
+        tulis(nama,0.30f,0.27f+j*0.045f,0.38f,s?255:210,s?220:210,s?0:210);
+        if(s)tulis(">",0.27f,0.27f+j*0.045f,0.38f,255,220,0);
+    }
+}
+static int ruteBandar=0; // rute tempat bandar sekarang berdiri
 static void kontrol(uint32_t now){
     const int p=ped(); if(!p||adegan)return;
     const bool dekat=fase==SANTAI&&ada(bandar)&&jarak2(posisi(p),posisi(bandar))<8.0f*8.0f;
@@ -908,9 +1664,22 @@ static void kontrol(uint32_t now){
     const bool atas=t[0],bawah=t[1],kiri=t[2],kanan=t[3];
     if(fase==SANTAI){
         if(now<berikut)return;
-        tulis("D-pad kanan: pasang taruhan $2500",0.35f,0.12f,0.45f,255,255,255);
+        tulis("D-pad kanan: pilih rute & taruhan",0.35f,0.12f,0.45f,255,255,255);
         muatSemua();
-        if(kanan){fase=MENU;pilihan=0;}
+        if(kanan){fase=PILIH_RUTE;ruteBandar=ruteAktif;}
+        return;
+    }
+    if(fase==PILIH_RUTE){
+        const int simpan=ruteAktif;
+        if(atas)ruteAktif=(ruteAktif+JUMLAH_RUTE-1)%JUMLAH_RUTE;
+        if(bawah)ruteAktif=(ruteAktif+1)%JUMLAH_RUTE;
+        daftarRute();
+        if(kiri||!ada(bandar)||jarak2(posisi(p),posisi(bandar))>20.0f*20.0f){ruteAktif=ruteBandar;fase=SANTAI;return;}
+        if(!kanan||simpan!=ruteAktif)return;
+        if(ruteAktif==ruteBandar){fase=MENU;pilihan=0;return;} // sudah di lokasinya: lanjut taruhan
+        call<SET_PED_AS_NO_LONGER_NEEDED>(ptr(&bandar));bandar=0;hapusBlip(tanda);
+        fase=SANTAI;berikut=now+1000;
+        info("Rute dipilih. Pergi ke bendera start di peta, lalu tekan D-pad kanan lagi",now);
         return;
     }
     if(fase==MENU){
@@ -929,6 +1698,11 @@ static void kontrol(uint32_t now){
         return;
     }
     // Nonton (HITUNG dan BALAPAN)
+    if(nonton>=0&&balapHidup(nonton)){ // nomor titik tujuan, untuk melaporkan titik yang bermasalah
+        static char t[40];
+        sambungAngka(sambung(t,"Menuju titik "),tahap[nonton]%int(ruteTerpilih().waypoint_count)+1);
+        tulis(t,0.45f,0.08f,0.35f,120,220,255);
+    }
     tulis("D-pad kiri/kanan: ganti pembalap. Atas: berhenti nonton",0.28f,0.04f,0.35f,255,255,255);
     if(atas){turun();return;}
     if(kanan)tonton(nonton<0?jagoan:nonton+1,1);
@@ -944,7 +1718,7 @@ static void hitungMundur(uint32_t now){
         const int sisa=now<waktuGo?int((waktuGo-now+999)/1000):0;
         tulis(ANGKA[sisa>5?5:sisa],0.48f,0.3f,1.6f,255,220,0);
         if(sisa)return;
-        fase=BALAPAN; aktif=true; mulai=now; gugurBerikut=now+JEDA_TANGKAP;
+        fase=BALAPAN; aktif=true; mulai=now; resetLalu(); gugurBerikut=now+JEDA_TANGKAP;
         for(int i=0;i<BALAP;++i){
             if(!balapHidup(i))continue;
             call<FREEZE_ENTITY_POSITION>(mobil[i],0);
@@ -1102,26 +1876,23 @@ static bool adeganHukum(uint32_t now){
     }
     return false;
 }
-static V3 posLalu[BALAP]; static uint32_t posWaktu[BALAP];
-// 15 detik tidak bergeser 150 m = muter/nyangkut: taruh di titik jalan ke arah tujuan.
-static void cekMuter(int i,uint32_t now){
-    const V3 m=posisi(mobil[i]);
-    if(now-posWaktu[i]>30000){posWaktu[i]=now;posLalu[i]=m;return;}
-    if(now-posWaktu[i]<15000)return;
-    const bool diam_=jarak2(m,posLalu[i])<150.0f*150.0f;
-    posWaktu[i]=now;posLalu[i]=m;
-    if(!diam_||mogokSampai[i])return;
-    const float* c=tujuan(i);
-    const float dx=c[0]-m.x,dy=c[1]-m.y,d=__builtin_sqrtf(dx*dx+dy*dy);
-    V3 q;float arah;
-    if(d<1.0f||!titikJalan({m.x+dx/d*80.0f,m.y+dy/d*80.0f,m.z},q,arah))return;
-    float beda=arah-__builtin_atan2f(-dx,dy)*57.2958f;
-    while(beda>180)beda-=360; while(beda<-180)beda+=360;
-    if(beda>90||beda<-90)arah+=180.0f;
-    call<SET_ENTITY_COORDS>(mobil[i],bits(q.x),bits(q.y),bits(q.z+0.5f),0,0,0,0);
-    call<SET_ENTITY_HEADING>(mobil[i],bits(arah));
-    call<SET_VEHICLE_FORWARD_SPEED>(mobil[i],bits(25.0f));
+static float jarakBaik[BALAP];
+static void lanjutCheckpoint(int i,uint32_t now){
+    ++tahap[i];majuSejak[i]=0;
     jalankan(i);
+}
+// Radius menyesuaikan jarak antar titik, jadi rute pendek pun dilewati berurutan.
+// Dianggap lewat kalau masuk radius, atau sudah melampauinya (tidak pernah disuruh balik arah).
+static void cekCheckpoint(int i,uint32_t now){
+    const float* b=titik(tahap[i]-1); const float* c=tujuan(i); const float* n=titik(tahap[i]+1);
+    const V3 m=posisi(mobil[i]); const float mm[3]={m.x,m.y,m.z};
+    const float d=jarakDatar(mm,c),masuk=jarakDatar(b,c),keluar=jarakDatar(c,n);
+    float radius=0.35f*(masuk<keluar?masuk:keluar);
+    radius=radius<30.0f?30.0f:radius>300.0f?300.0f:radius;
+    float batas=0.5f*masuk; batas=batas<radius?radius:batas>800.0f?800.0f:batas;
+    if(d<radius||(d<batas&&(m.x-c[0])*(c[0]-b[0])+(m.y-c[1])*(c[1]-b[1])>0)){lanjutCheckpoint(i,now);return;}
+    if(!majuSejak[i]||d<jarakBaik[i]-20.0f||mogokSampai[i]){jarakBaik[i]=d;majuSejak[i]=now;return;}
+    if(now-majuSejak[i]>30000)lanjutCheckpoint(i,now); // berputar-putar: lewati checkpoint ini
 }
 static void balapan(uint32_t now){
     if(menangPada){ // 5 detik bertahan sudah lewat: hukuman di gurun
@@ -1158,10 +1929,6 @@ static void balapan(uint32_t now){
     }
     for(int i=0;i<BALAP;++i){ // rute diputari terus sampai tersisa satu
         if(!balapHidup(i))continue;
-        const float* c=tujuan(i); const V3 m=posisi(mobil[i]);
-        if((m.x-c[0])*(m.x-c[0])+(m.y-c[1])*(m.y-c[1])>300.0f*300.0f){cekMuter(i,now);continue;}
-        ++tahap[i];
-        jalankan(i);
     }
     if(sisa==1){
         if(!satuSejak){satuSejak=now;hentikanPolisi();}
@@ -1391,7 +2158,7 @@ static void lelangTick(uint32_t now){
 }
 static void tick(uint32_t now){
     kontrol(now); // tiap frame
-    if(fase!=SANTAI&&!adegan)daftarNama(now);
+    if(fase!=SANTAI&&fase!=PILIH_RUTE&&!adegan)daftarNama(now);
     if(fase==HITUNG||fase==BALAPAN)hitungMundur(now);
     if(fase==HITUNG||fase==BALAPAN){
         call<SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME>(bits(0.1f));
@@ -1401,6 +2168,8 @@ static void tick(uint32_t now){
     if(fase==SANTAI){kunciParkir(now);sitaTick();lelangTick(now);}
     gambarKabar(now);
     if(now<pesanSampai)tulis(pesan,0.3f,0.22f,0.5f,255,220,0);
+    static uint32_t cekTitik=0;
+    if(fase==BALAPAN&&now-cekTitik>=200){cekTitik=now;for(int i=0;i<BALAP;++i)if(balapHidup(i))cekCheckpoint(i,now);}
     static uint32_t cekKejar=0;
     if(fase==BALAPAN&&polisiJalan&&!berhenti&&now-cekKejar>=250){cekKejar=now;kejar(now);}
     if(now-cek<1000)return;
@@ -1431,4 +2200,5 @@ D4_PLUGIN_V2(init,tick,0,GET_VEHICLE_LIVERY_COUNT,SET_VEHICLE_LIVERY,SET_TEXT_CE
     CREATE_PED,SET_VEHICLE_TYRES_CAN_BURST,SET_VEHICLE_EXTRA_COLOURS,SET_VEHICLE_WINDOW_TINT,
     DO_SCREEN_FADE_OUT,DO_SCREEN_FADE_IN,REQUEST_COLLISION_AT_COORD,TASK_SHOOT_AT_ENTITY,SET_ENTITY_HEALTH,DISABLE_CONTROL_ACTION,IS_DISABLED_CONTROL_JUST_PRESSED,TASK_START_SCENARIO_IN_PLACE,
     TASK_ENTER_VEHICLE,SET_PED_RANDOM_COMPONENT_VARIATION,SET_VEHICLE_DOORS_LOCKED,SET_VEHICLE_DAMAGE,
-    DELETE_ENTITY,ATTACH_ENTITY_TO_ENTITY,DETACH_ENTITY,PLAY_PED_AMBIENT_SPEECH_NATIVE,GET_GROUND_Z_FOR_3D_COORD,SET_ENTITY_PROOFS,SET_VEHICLE_DOORS_SHUT,CREATE_OBJECT,PLACE_OBJECT_ON_GROUND_PROPERLY,SET_VEHICLE_TYRE_BURST,GET_NTH_CLOSEST_VEHICLE_NODE_WITH_HEADING,SET_ENTITY_MAX_SPEED,REQUEST_NAMED_PTFX_ASSET,HAS_NAMED_PTFX_ASSET_LOADED,GET_ENTITY_SPEED,USE_PARTICLE_FX_ASSET,SET_PARTICLE_FX_NON_LOOPED_COLOUR,START_PARTICLE_FX_NON_LOOPED_ON_ENTITY,IS_VEHICLE_DRIVEABLE,SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME,SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME,SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED,SET_VEHICLE_STRONG,SMASH_VEHICLE_WINDOW,SET_VEHICLE_DOOR_BROKEN,GET_ENTITY_SPEED_VECTOR,HAS_ENTITY_COLLIDED_WITH_ANYTHING,START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE,GET_SHAPE_TEST_RESULT,APPLY_FORCE_TO_ENTITY,IS_DISABLED_CONTROL_PRESSED,PLAYER_PED_ID)
+    DELETE_ENTITY,ATTACH_ENTITY_TO_ENTITY,DETACH_ENTITY,PLAY_PED_AMBIENT_SPEECH_NATIVE,GET_GROUND_Z_FOR_3D_COORD,SET_ENTITY_PROOFS,SET_VEHICLE_DOORS_SHUT,CREATE_OBJECT,PLACE_OBJECT_ON_GROUND_PROPERLY,SET_VEHICLE_TYRE_BURST,GET_NTH_CLOSEST_VEHICLE_NODE_WITH_HEADING,SET_ENTITY_MAX_SPEED,REQUEST_NAMED_PTFX_ASSET,HAS_NAMED_PTFX_ASSET_LOADED,GET_ENTITY_SPEED,USE_PARTICLE_FX_ASSET,SET_PARTICLE_FX_NON_LOOPED_COLOUR,START_PARTICLE_FX_NON_LOOPED_ON_ENTITY,IS_VEHICLE_DRIVEABLE,SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME,SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME,SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED,SET_VEHICLE_STRONG,SMASH_VEHICLE_WINDOW,SET_VEHICLE_DOOR_BROKEN,GET_ENTITY_SPEED_VECTOR,HAS_ENTITY_COLLIDED_WITH_ANYTHING,START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE,GET_SHAPE_TEST_RESULT,APPLY_FORCE_TO_ENTITY,IS_DISABLED_CONTROL_PRESSED,DRAW_POLY,TASK_VEHICLE_TEMP_ACTION,SET_DRIVE_TASK_CRUISE_SPEED,
+    SET_ENTITY_NO_COLLISION_ENTITY,IS_POINT_ON_ROAD,PLAYER_PED_ID)
