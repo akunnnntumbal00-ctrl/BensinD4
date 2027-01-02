@@ -197,7 +197,7 @@ static void tick(uint32_t now){
     float laju=real(uint32_t(call<GET_ENTITY_SPEED>(car)));
     bool hidup=call<GET_IS_VEHICLE_ENGINE_RUNNING>(car)&0xff;
     bool spbu=dekatSpbu(car);
-    static int biaya=0; static bool kurang=false;
+    static int biaya=0; static bool kurang=false; static uint32_t pop=0;
     if(isi&&spbu&&laju<1.0f){
         if(mobilIsi!=car){mobilIsi=car;biaya=0;}
         kurang=false;
@@ -207,12 +207,16 @@ static void tick(uint32_t now){
         if(layani(car,now)){
             tambah=8.0f*dt; if(f+tambah>100)tambah=100-f;
             uint32_t st=statUang(p);
-            if(sebelum!=2&&st){ // bayar $5 sekali, saat mulai menuang
+            // $10 tiap satu kotak (1 liter) menyala.
+            const int lama=int(f*9.0f/100.0f+0.999f),baru=int((f+tambah)*9.0f/100.0f+0.999f);
+            if(st&&baru>lama){
+                const int harga=10*(baru-lama);
                 static int uang=0; uang=0;
                 call<STAT_GET_INT>(st,uint64_t(uintptr_t(&uang)),-1);
-                if(uang<5){tambah=0;isi=false;kurang=true;}
-                else{call<STAT_SET_INT>(st,uang-5,1);biaya=5;}
+                if(uang<harga){tambah=0;isi=false;kurang=true;}
+                else{call<STAT_SET_INT>(st,uang-harga,1);biaya+=harga;pop=now;}
             }
+            (void)sebelum;
         }
         if(tambah>0)if(Kena* k=cari(car)){*k={0,0};call<SET_VEHICLE_UNDRIVEABLE>(car,0);}
         f+=tambah; if(f>=100){f=100;isi=false;}
@@ -253,6 +257,15 @@ static void tick(uint32_t now){
     if(k&&k->kali>=2&&!isi){if((now/300)%2)teks("Tangki bocor!",.621f,.807f);}
     else if(isi){if(fase==2){static char t[40]; snprintf(t,sizeof t,"Mengisi... -$%d",biaya); teks(t,.621f,.807f);}else teks("Menunggu petugas...",.621f,.807f);}
     else if(kurang&&spbu)teks("Uang tidak cukup!",.621f,.807f);
+    // Animasi uang berkurang: angka naik dari samping bar (-$10, -$20, ...).
+    if(pop&&now-pop<1200){
+        static char u[16]; snprintf(u,sizeof u,"-$%d",biaya);
+        const float naik=(now-pop<500?(now-pop)/500.0f:1.0f)*.035f;
+        call<SET_TEXT_FONT>(4); call<SET_TEXT_SCALE>(bits(0.0f),bits(.55f)); call<SET_TEXT_COLOUR>(255,60,60,255);
+        call<BEGIN_TEXT_COMMAND_DISPLAY_TEXT>(str("STRING"));
+        call<ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME>(str(u));
+        call<END_TEXT_COMMAND_DISPLAY_TEXT>(bits(.76f),bits(.765f-naik),0);
+    }
     else if(spbu)teks("SPBU: berhenti lalu tekan RB",.621f,.807f);
     else if(f<=0)teks("Bensin habis!",.621f,.807f);
     else if(f<15)teks("Bensin hampir habis",.621f,.807f);
