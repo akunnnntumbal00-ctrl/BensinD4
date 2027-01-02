@@ -1918,12 +1918,12 @@ static void rawatTandaSita(){
         if(stok[i]!=1){hapusBlip(blipSebar[i]);continue;}
         if(blipSebar[i]&&ya(call<DOES_BLIP_EXIST>(blipSebar[i])))continue;
         blipSebar[i]=int(call<ADD_BLIP_FOR_COORD>(bits(SEBAR[i][0]),bits(SEBAR[i][1]),bits(SEBAR[i][2])));
-        if(blipSebar[i]){call<SET_BLIP_SPRITE>(blipSebar[i],66);call<SET_BLIP_COLOUR>(blipSebar[i],40);beriNama(blipSebar[i],"Mobil Sitaan");}
+        if(blipSebar[i]){call<SET_BLIP_SPRITE>(blipSebar[i],66);call<SET_BLIP_COLOUR>(blipSebar[i],40);call<SET_BLIP_SCALE>(blipSebar[i],bits(1.3f));beriNama(blipSebar[i],"Mobil Sitaan");}
     }
     if(!adaBangkai){hapusBlip(blipRongsok);return;}
     if(blipRongsok&&ya(call<DOES_BLIP_EXIST>(blipRongsok)))return;
     blipRongsok=int(call<ADD_BLIP_FOR_COORD>(bits(RONGSOK[0]),bits(RONGSOK[1]),bits(RONGSOK[2])));
-    if(blipRongsok){call<SET_BLIP_SPRITE>(blipRongsok,68);beriNama(blipRongsok,"Rongsokan");}
+    if(blipRongsok){call<SET_BLIP_SPRITE>(blipRongsok,225);call<SET_BLIP_COLOUR>(blipRongsok,40);call<SET_BLIP_SCALE>(blipRongsok,bits(1.3f));beriNama(blipRongsok,"Rongsokan");}
 }
 // Mobil sitaan dan bangkai asli dipindah ke lot, kerusakannya ikut.
 static void kecepatanNormal(int v){
@@ -2278,7 +2278,7 @@ static void tandaPeta(int& b,const float* t,int ikon,const char* nama){
 }
 // Lot sita: mobil tangkapan dan bangkai, hanya dipajang.
 // Mobil juara: tiap pemenang dipajang di pelosok, tandanya tetap ada di balapan berikutnya.
-static const int IKON_JUARA=38,WARNA_EMAS=46; // ganti IKON_JUARA kalau mau bentuk ikon lain
+static const int IKON_JUARA=38,WARNA_JUARA=17; // 17 = oranye // ganti IKON_JUARA kalau mau bentuk ikon lain
 static const float PELOSOK[BALAP][3]={
  {-2200.0f,4260.0f,47.0f},{3310.0f,5180.0f,19.0f},{1430.0f,6550.0f,17.0f},{-1580.0f,5160.0f,19.5f},{2440.0f,4960.0f,46.0f},
  {-1110.0f,4920.0f,218.0f},{2950.0f,2790.0f,40.0f},{67.0f,3710.0f,39.7f},{-2900.0f,3150.0f,11.0f},{1390.0f,3600.0f,35.0f},
@@ -2304,14 +2304,14 @@ static void juaraTick(){
         }
         if(!blipMenang[i]||!ya(call<DOES_BLIP_EXIST>(blipMenang[i]))){
             blipMenang[i]=int(call<ADD_BLIP_FOR_COORD>(bits(PELOSOK[i][0]),bits(PELOSOK[i][1]),bits(PELOSOK[i][2])));
-            if(blipMenang[i]){call<SET_BLIP_SPRITE>(blipMenang[i],IKON_JUARA);call<SET_BLIP_COLOUR>(blipMenang[i],WARNA_EMAS);beriNama(blipMenang[i],"Mobil Juara");}
+            if(blipMenang[i]){call<SET_BLIP_SPRITE>(blipMenang[i],IKON_JUARA);call<SET_BLIP_COLOUR>(blipMenang[i],WARNA_JUARA);call<SET_BLIP_SCALE>(blipMenang[i],bits(1.3f));beriNama(blipMenang[i],"Mobil Juara");}
         }
         const float dx=v.x-PELOSOK[i][0],dy=v.y-PELOSOK[i][1],d=dx*dx+dy*dy;
         if(d>200.0f*200.0f){if(!menangBeku[i]){call<FREEZE_ENTITY_POSITION>(menang[i],1);menangBeku[i]=true;}continue;}
         if(d<60.0f*60.0f){ // tanda ! emas melayang di atas mobil
             const V3 m=posisi(menang[i]);
             call<SET_DRAW_ORIGIN>(bits(m.x),bits(m.y),bits(m.z+1.8f),0);
-            tulis("!",0.0f,0.0f,1.2f,255,200,40);
+            tulis("!",0.0f,0.0f,1.2f,255,140,0);
             call<CLEAR_DRAW_ORIGIN>();
         }
         if(d>150.0f*150.0f||!menangBeku[i])continue;
@@ -3699,7 +3699,7 @@ static void tick(uint32_t now,bool boleh){
             if(blip[k]&&bal::ya(call<DOES_BLIP_EXIST>(blip[k])))continue;
             blip[k]=int(call<ADD_BLIP_FOR_COORD>(bits(LOKASI[k][0]),bits(LOKASI[k][1]),bits(LOKASI[k][2])));
             if(!blip[k])continue;
-            call<SET_BLIP_SPRITE>(blip[k],402);call<SET_BLIP_COLOUR>(blip[k],0);
+            call<SET_BLIP_SPRITE>(blip[k],402);call<SET_BLIP_COLOUR>(blip[k],0);call<SET_BLIP_SCALE>(blip[k],bits(1.3f));
             call<SET_BLIP_AS_SHORT_RANGE>(blip[k],1);bal::beriNama(blip[k],"Bengkel Khusus Bangkai");
         }
     }
