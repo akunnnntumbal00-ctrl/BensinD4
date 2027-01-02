@@ -1626,25 +1626,44 @@ static void aturLalu(uint32_t now){
         }else jalankan(i);
     }
 }
-// Backfire bawaan GTA V (efek partikel "core / veh_backfire") di setiap ujung knalpot.
+// Api buatan mirip backfire: letupan pendek putus-putus, warna neon, inti putih.
+static void segitiga(const V3& a,const V3& b,const V3& c,int r,int g,int bl,int alfa){
+    call<DRAW_POLY>(bits(a.x),bits(a.y),bits(a.z),bits(b.x),bits(b.y),bits(b.z),bits(c.x),bits(c.y),bits(c.z),r,g,bl,alfa);
+    call<DRAW_POLY>(bits(c.x),bits(c.y),bits(c.z),bits(b.x),bits(b.y),bits(b.z),bits(a.x),bits(a.y),bits(a.z),r,g,bl,alfa);
+}
+// Satu lidah api: kerucut bersisi empat dari (x,y,z) ke belakang mobil.
+static void lidah(int v,const V3& o,float jari,float panjang,float ex,float ez,int r,int g,int b,int alfa){
+    const V3 a=offset(v,o.x-jari,o.y,o.z),t=offset(v,o.x,o.y,o.z+jari),
+        k=offset(v,o.x+jari,o.y,o.z),d=offset(v,o.x,o.y,o.z-jari),u=offset(v,o.x+ex,o.y-panjang,o.z+ez);
+    segitiga(a,t,u,r,g,b,alfa);segitiga(t,k,u,r,g,b,alfa);segitiga(k,d,u,r,g,b,alfa);segitiga(d,a,u,r,g,b,alfa);
+}
 static void apiKnalpot(int v,const int* w){
-    call<REQUEST_NAMED_PTFX_ASSET>(ptr("core"));
-    if(!ya(call<HAS_NAMED_PTFX_ASSET_LOADED>(ptr("core"))))return;
     static const char* const KNALPOT[4]={"exhaust","exhaust_2","exhaust_3","exhaust_4"};
     V3 o[4];int n=0;
     for(const char* nama:KNALPOT){
         const int b=int(call<GET_ENTITY_BONE_INDEX_BY_NAME>(v,ptr(nama)));
         if(b<0)continue;
-        call<GET_WORLD_POSITION_OF_ENTITY_BONE>(v,b);const V3 w=hasil();
-        call<GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS>(v,bits(w.x),bits(w.y),bits(w.z));o[n++]=hasil();
+        call<GET_WORLD_POSITION_OF_ENTITY_BONE>(v,b);const V3 q=hasil();
+        call<GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS>(v,bits(q.x),bits(q.y),bits(q.z));o[n++]=hasil();
     }
     if(!n){o[0]={-0.45f,-2.3f,0.1f};o[1]={0.45f,-2.3f,0.1f};n=2;}
     for(int k=0;k<n;++k){
-        call<USE_PARTICLE_FX_ASSET>(ptr("core"));
-        call<SET_PARTICLE_FX_NON_LOOPED_COLOUR>(bits(w[0]/255.0f),bits(w[1]/255.0f),bits(w[2]/255.0f));
-        call<START_PARTICLE_FX_NON_LOOPED_ON_ENTITY>(ptr("veh_backfire"),v,bits(o[k].x),bits(o[k].y),bits(o[k].z),
-            bits(0.0f),bits(0.0f),bits(0.0f),bits(1.6f),0,0,0);
+        if(!rnd(3))continue; // letupan putus-putus
+        const float p=0.35f+rnd(50)*0.01f;
+        for(int j=0;j<3;++j) // tepi api berwarna, arah acak
+            lidah(v,o[k],0.08f,p*(0.7f+rnd(60)*0.01f),(rnd(11)-5)*0.025f,(rnd(11)-5)*0.02f,w[0],w[1],w[2],130);
+        lidah(v,o[k],0.045f,p*0.5f,0,0,(w[0]+765)/4,(w[1]+765)/4,(w[2]+765)/4,230); // inti
     }
+}
+// Tes api: di mobil sendiri (tidak balapan), tahan D-pad bawah. Warna ganti tiap 2 detik.
+static void tesApi(uint32_t now){
+    const int p=ped(); if(!p||fase!=SANTAI||merekam||!ya(call<IS_PED_IN_ANY_VEHICLE>(p,0)))return;
+    call<DISABLE_CONTROL_ACTION>(0,19,1);
+    if(!ya(call<IS_DISABLED_CONTROL_PRESSED>(0,19)))return;
+    const int v=int(call<GET_VEHICLE_PED_IS_IN>(p,0)); const int* w=NEON[(now/2000)%10];
+    apiKnalpot(v,w);
+    const V3 k=offset(v,0,-2.8f,0.2f);
+    call<DRAW_LIGHT_WITH_RANGE>(bits(k.x),bits(k.y),bits(k.z),w[0],w[1],w[2],bits(4.0f),bits(6.0f));
 }
 // Dipanggil tiap frame: sinar, NOS, dan AI tiap pembalap.
 static void efekBalap(uint32_t now){
@@ -1676,11 +1695,8 @@ static void efekBalap(uint32_t now){
         if(!nosSampai[i])continue;
         if(now>=nosSampai[i]){nosSampai[i]=0;continue;}
         if(jarak2(saya,posisi(v))>120.0f*120.0f)continue; // terlalu jauh untuk terlihat
-        static uint32_t letup[BALAP];
         const int* w=NEON[i%10]; const V3 k=offset(v,0,-2.8f,0.2f);
         call<DRAW_LIGHT_WITH_RANGE>(bits(k.x),bits(k.y),bits(k.z),w[0],w[1],w[2],bits(4.0f),bits(6.0f));
-        if(now<letup[i])continue;
-        letup[i]=now+90+rnd(120); // letupan putus-putus
         apiKnalpot(v,w);
     }
 }
@@ -2296,74 +2312,61 @@ static void lindungiPemain(){
 }
 // Rute buatan sendiri: titik dipasang satu per satu, tampil kuning di peta.
 static int blipTitik[MAKS_REKAM];
-// Garis GPS kuning (warna HUD 12); saat mengedit ikut tersambung sampai kursor.
-static V3 kursor;
+// Garis GPS kuning (warna HUD 12).
 static void titikGaris(float x,float y,float z){call<ADD_POINT_TO_GPS_MULTI_ROUTE>(bits(x),bits(y),bits(z));}
 static void gambarRute(){
     call<SET_GPS_MULTI_ROUTE_RENDER>(0);call<CLEAR_GPS_MULTI_ROUTE>();
     if(!nRekam||(!merekam&&nRekam<2))return;
     call<START_GPS_MULTI_ROUTE>(12,0,1);
     for(int k=0;k<nRekam;++k)titikGaris(rekam[k].x,rekam[k].y,rekam[k].z);
-    if(merekam)titikGaris(kursor.x,kursor.y,kursor.z);
-    else if(nRekam>=3)titikGaris(rekam[0].x,rekam[0].y,rekam[0].z); // tutup lingkaran
+    if(!merekam&&nRekam>=3)titikGaris(rekam[0].x,rekam[0].y,rekam[0].z); // tutup lingkaran
     call<SET_GPS_MULTI_ROUTE_RENDER>(1);
 }
+// Waypoint ungu di peta asli diubah jadi pin kuning.
 static void tambahTitik(uint32_t now){
     if(nRekam>=MAKS_REKAM){info("Titik sudah penuh",now);return;}
-    V3 v=kursor,q;float arah;
+    const int w=int(call<GET_FIRST_BLIP_INFO_ID>(8));
+    if(!w||!ya(call<DOES_BLIP_EXIST>(w))){info("Pasang waypoint dulu di peta, lalu tekan B",now);return;}
+    call<GET_BLIP_INFO_ID_COORD>(w);const V3 c=hasil();
+    V3 v={c.x,c.y,nRekam?rekam[nRekam-1].z:posisi(ped()).z},q;float arah;
     if(titikJalan(v,q,arah)&&(q.x-v.x)*(q.x-v.x)+(q.y-v.y)*(q.y-v.y)<80.0f*80.0f)v=q;
+    call<SET_WAYPOINT_OFF>();
     const int b=int(call<ADD_BLIP_FOR_COORD>(bits(v.x),bits(v.y),bits(v.z)));
-    if(b){call<SET_BLIP_SPRITE>(b,162);call<SET_BLIP_COLOUR>(b,5); // pin lokasi kuning
+    if(b){call<SET_BLIP_SPRITE>(b,162);call<SET_BLIP_COLOUR>(b,5);
           call<SHOW_NUMBER_ON_BLIP>(b,nRekam+1);beriNama(b,"Titik Balapan");}
     blipTitik[nRekam]=b;rekam[nRekam++]={v.x,v.y,v.z};
-    kursor.z=v.z;gambarRute();
+    gambarRute();
 }
-static float sumbu(int c){return real(uint32_t(call<GET_DISABLED_CONTROL_NORMAL>(0,c)));}
 static bool tekan(int c){return ya(call<IS_DISABLED_CONTROL_JUST_PRESSED>(0,c));}
-// Editor peta. Buka: tahan D-pad atas. Arah geser, B pin, X hapus, A selesai, LT/RT zoom.
+// Buka: tahan D-pad atas. Peta asli tetap bisa dibuka. B pin, X hapus, tahan A selesai.
 static void rekamRute(uint32_t now){
-    static uint32_t tahanSejak=0,lalu=0,garisBerikut=0,selesaiSampai=0;
-    static int blipKursor=0; static float zoom=600.0f;
+    static uint32_t tahanSejak=0,tahanA=0,selesaiSampai=0;
     if(now<selesaiSampai)tulis("DONE",0.46f,0.3f,1.6f,255,220,0);
-    const float dt=now-lalu<100?(now-lalu)*0.001f:0.016f; lalu=now;
     const int p=ped(); if(!p||fase!=SANTAI||adegan){tahanSejak=0;return;}
     if(!merekam){
-        const bool mobil_=ya(call<IS_PED_IN_ANY_VEHICLE>(p,0));
-        const int e=mobil_?int(call<GET_VEHICLE_PED_IS_IN>(p,0)):p;
+        const int e=ya(call<IS_PED_IN_ANY_VEHICLE>(p,0))?int(call<GET_VEHICLE_PED_IS_IN>(p,0)):p;
         if(real(uint32_t(call<GET_ENTITY_SPEED>(e)))>2.0f){tahanSejak=0;return;} // harus diam
         call<DISABLE_CONTROL_ACTION>(0,27,1);
         if(!ya(call<IS_DISABLED_CONTROL_PRESSED>(0,27))){tahanSejak=0;return;}
         if(!tahanSejak)tahanSejak=now;
         if(now-tahanSejak<1500)return;
-        tahanSejak=0; // rute baru: titik lama dibuang
+        tahanSejak=tahanA=0; // rute baru: titik lama dibuang
         for(int k=0;k<nRekam;++k)hapusBlip(blipTitik[k]);
-        merekam=true;nRekam=0;ruteAktif=0;kursor=posisi(p);selesaiSampai=0;
-        blipKursor=int(call<ADD_BLIP_FOR_COORD>(bits(kursor.x),bits(kursor.y),bits(kursor.z)));
-        gambarRute();call<SET_BIGMAP_ACTIVE>(1,0);
+        merekam=true;nRekam=0;ruteAktif=0;selesaiSampai=0;gambarRute();
         return;
     }
-    call<DISABLE_ALL_CONTROL_ACTIONS>(0);
-    // Tombol arah (stik kiri atau kanan).
-    float x=sumbu(218)+sumbu(220),y=sumbu(219)+sumbu(221);
-    x=x>1.0f?1.0f:x<-1.0f?-1.0f:x; y=y>1.0f?1.0f:y<-1.0f?-1.0f:y;
-    const float laju=zoom*1.5f*dt;
-    if(x>0.15f||x<-0.15f)kursor.x+=x*laju;
-    if(y>0.15f||y<-0.15f)kursor.y-=y*laju;
-    zoom+=(sumbu(208)-sumbu(207))*600.0f*dt; // LT memperbesar, RT memperkecil
-    zoom=zoom<150.0f?150.0f:zoom>1200.0f?1200.0f:zoom;
-    call<SET_BLIP_COORDS>(blipKursor,bits(kursor.x),bits(kursor.y),bits(kursor.z));
-    call<LOCK_MINIMAP_POSITION>(bits(kursor.x),bits(kursor.y));
-    call<SET_RADAR_ZOOM>(int(zoom));
-    if(now>=garisBerikut){garisBerikut=now+250;gambarRute();}
+    for(int c=201;c<=203;++c)call<DISABLE_CONTROL_ACTION>(0,c,1);
     static char t[64];
-    sambungAngka(sambung(t,"EDIT PETA. Titik: "),nRekam);
+    sambungAngka(sambung(t,"BUAT RUTE. Titik: "),nRekam);
     tulis(t,0.35f,0.07f,0.45f,255,220,0);
-    tulis("Arah: geser. B: pin. X: hapus. A: selesai. LT/RT: zoom",0.25f,0.11f,0.35f,255,255,255);
+    tulis("Buka peta, pasang waypoint. B: pin. X: hapus. Tahan A: selesai",0.22f,0.11f,0.35f,255,255,255);
     if(tekan(202))tambahTitik(now);
     if(nRekam&&tekan(203)){hapusBlip(blipTitik[--nRekam]);gambarRute();}
-    if(!tekan(201))return;
-    merekam=false;hapusBlip(blipKursor);
-    call<SET_BIGMAP_ACTIVE>(0,0);call<UNLOCK_MINIMAP_POSITION>();call<SET_RADAR_ZOOM>(0);
+    // A ditahan, supaya tekan A di peta tidak ikut menutup editor.
+    if(!ya(call<IS_DISABLED_CONTROL_PRESSED>(0,201))){tahanA=0;return;}
+    if(!tahanA)tahanA=now;
+    if(now-tahanA<1000)return;
+    merekam=false;
     if(nRekam<3){
         for(int k=0;k<nRekam;++k)hapusBlip(blipTitik[k]);
         nRekam=0;info("Minimal 3 titik, dibatalkan",now);
@@ -2376,6 +2379,7 @@ static void tick(uint32_t now){
     kontrol(now); // tiap frame
     lindungiPemain();
     rekamRute(now);
+    tesApi(now);
     if(fase!=SANTAI&&fase!=PILIH_RUTE&&!adegan)daftarNama(now);
     if(fase==HITUNG||fase==BALAPAN)hitungMundur(now);
     if(fase==HITUNG||fase==BALAPAN){
@@ -2423,5 +2427,4 @@ D4_PLUGIN_V2(init,tick,0,GET_VEHICLE_LIVERY_COUNT,SET_VEHICLE_LIVERY,SET_TEXT_CE
     SET_ENTITY_NO_COLLISION_ENTITY,IS_POINT_ON_ROAD,GET_NTH_CLOSEST_VEHICLE_NODE_FAVOUR_DIRECTION,IS_ENTITY_ON_SCREEN,PLAYER_PED_ID,
     GET_FIRST_BLIP_INFO_ID,GET_BLIP_INFO_ID_COORD,GET_ENTITY_BONE_INDEX_BY_NAME,GET_WORLD_POSITION_OF_ENTITY_BONE,GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS,
     PLAYER_ID,SET_POLICE_IGNORE_PLAYER,SET_MAX_WANTED_LEVEL,CLEAR_PLAYER_WANTED_LEVEL,
-    SET_WAYPOINT_OFF,SHOW_NUMBER_ON_BLIP,START_GPS_MULTI_ROUTE,ADD_POINT_TO_GPS_MULTI_ROUTE,SET_GPS_MULTI_ROUTE_RENDER,CLEAR_GPS_MULTI_ROUTE,
-    GET_DISABLED_CONTROL_NORMAL,SET_BIGMAP_ACTIVE,DISABLE_ALL_CONTROL_ACTIONS,SET_BLIP_COORDS,LOCK_MINIMAP_POSITION,SET_RADAR_ZOOM,UNLOCK_MINIMAP_POSITION)
+    SET_WAYPOINT_OFF,SHOW_NUMBER_ON_BLIP,START_GPS_MULTI_ROUTE,ADD_POINT_TO_GPS_MULTI_ROUTE,SET_GPS_MULTI_ROUTE_RENDER,CLEAR_GPS_MULTI_ROUTE)
