@@ -1,5 +1,6 @@
 // LayananD4 - panggil derek NPC (Slamtruck) untuk antar mobil mogok ke pin peta.
 #include "d4.hpp"
+#include <stdio.h>
 using namespace d4;
 
 static constexpr uint32_t joaat(const char* s){
@@ -8,8 +9,9 @@ static constexpr uint32_t joaat(const char* s){
     h+=h<<3;h^=h>>11;h+=h<<15;return h;
 }
 static constexpr uint32_t TRUK=joaat("slamtruck"),SOPIR=joaat("s_m_m_trucker_01");
-static const int BIAYA=50;
-enum {SIAGA,PILIH,DATANG,ANTAR};
+static int harga=200; static float pinX=0,pinY=0; // biaya $200 + $1 per 2 meter
+enum {SIAGA,PILIH,DATANG,MUAT,ANTAR};
+static uint32_t diam=0,ulang=0;
 static int fase=SIAGA,mobil=0,truk=0,sopir=0; static bool diMobil=false;
 static float tx=0,ty=0,tz=0; static uint32_t lalu=0,mulai=0,tahanAtas=0,tahanBawah=0,pesanSampai=0;
 static const char* pesan="";
@@ -49,6 +51,8 @@ static int uang(uint32_t st){static int u;u=0;call<STAT_GET_INT>(st,ptr(&u),-1);
 
 // Lepas semua: mobil diturunkan di belakang truk, truk pergi sendiri.
 static void selesai(int p,bool bayar,uint32_t now,const char* alasan){
+    if(ada(truk))call<FREEZE_ENTITY_POSITION>(truk,0);
+    if(ada(mobil))call<SET_VEHICLE_HANDBRAKE>(mobil,0);
     if(ada(mobil)&&ada(truk)&&fase==ANTAR){
         call<DETACH_ENTITY>(mobil,1,1);
         const V3 v=offset(truk,0,-9.0f,0.5f);
@@ -56,7 +60,16 @@ static void selesai(int p,bool bayar,uint32_t now,const char* alasan){
         call<SET_VEHICLE_ON_GROUND_PROPERLY>(mobil,bits(5.0f));
     }
     if(!diMobil&&ada(truk)&&int(call<GET_VEHICLE_PED_IS_IN>(p,0))==truk)call<TASK_LEAVE_VEHICLE>(p,truk,0);
-    if(bayar){const uint32_t st=statUang(p);if(st){int s=uang(st)-BIAYA;call<STAT_SET_INT>(st,s>0?s:0,1);}}
+    if(bayar){const uint32_t st=statUang(p);if(st){int s=uang(st)-harga;call<STAT_SET_INT>(st,s>0?s:0,1);}}
+    if(bayar&&ada(mobil)){ // antar sampai titik pin, bukan cuma pinggir jalan
+        static float tanah=0; tanah=0;
+        call<REQUEST_COLLISION_AT_COORD>(bits(pinX),bits(pinY),bits(tz));
+        float z=tz+1.0f;
+        if(ya(call<GET_GROUND_Z_FOR_3D_COORD>(bits(pinX),bits(pinY),bits(1000.0f),ptr(&tanah),0,0)))z=tanah+0.8f;
+        call<SET_ENTITY_COORDS>(mobil,bits(pinX),bits(pinY),bits(z),0,0,0,0);
+        call<SET_VEHICLE_ON_GROUND_PROPERLY>(mobil,bits(5.0f));
+        if(!diMobil)call<SET_ENTITY_COORDS>(p,bits(pinX+3.0f),bits(pinY),bits(z),0,0,0,0);
+    }
     if(ada(sopir)){
         if(ada(truk))call<TASK_VEHICLE_DRIVE_WANDER>(sopir,truk,bits(15.0f),786603);
         call<SET_PED_AS_NO_LONGER_NEEDED>(ptr(&sopir));
@@ -65,6 +78,10 @@ static void selesai(int p,bool bayar,uint32_t now,const char* alasan){
     sopir=truk=mobil=0;fase=SIAGA;kabari(alasan,now);
 }
 
+static void antar(){
+    call<SET_DRIVER_ABILITY>(sopir,bits(1.0f));
+    call<TASK_VEHICLE_DRIVE_TO_COORD_LONGRANGE>(sopir,truk,bits(tx),bits(ty),bits(tz),bits(18.0f),786603,bits(15.0f));
+}
 static bool panggil(){
     call<REQUEST_MODEL>(TRUK);call<REQUEST_MODEL>(SOPIR);
     if(!ya(call<HAS_MODEL_LOADED>(TRUK))||!ya(call<HAS_MODEL_LOADED>(SOPIR)))return false;
@@ -92,19 +109,19 @@ static void tick(uint32_t now){
         if(!c)c=int(call<GET_VEHICLE_PED_IS_IN>(p,1)); // mobil terakhir
         if(!ada(c)){tahanAtas=0;return;}
         const V3 a=posisi(p),b=posisi(c);
-        const bool mogok=!ya(call<GET_IS_VEHICLE_ENGINE_RUNNING>(c))||real(uint32_t(call<GET_VEHICLE_ENGINE_HEALTH>(c)))<300.0f;
-        if(!mogok||jarak2(a,b.x,b.y)>64.0f){tahanAtas=0;return;}
-        matikan(27); // D-pad atas tidak membuka HP selama di dekat mobil mogok
-        teks("Mogok? Tahan D-pad atas: panggil derek",.24f);
-        tahanAtas=tekan(27)?tahanAtas+dt:0;
+        if(jarak2(a,b.x,b.y)>64.0f||real(uint32_t(call<GET_ENTITY_SPEED>(p)))>1.0f){tahanAtas=0;return;}
+        if(!ya(call<IS_WAYPOINT_ACTIVE>())){tahanAtas=0;return;}
+        teks("Tahan A: panggil layanan antar",.24f);
+        tahanAtas=(tekan(201)||tekan(191))?tahanAtas+dt:0;
         if(tahanAtas<1500)return;
         tahanAtas=0;
-        if(!ya(call<IS_WAYPOINT_ACTIVE>())){kabari("Pin tujuan di peta dulu",now);return;}
-        const uint32_t st=statUang(p);
-        if(st&&uang(st)<BIAYA){kabari("Uang tidak cukup ($50)",now);return;}
         const int blip=int(call<GET_FIRST_BLIP_INFO_ID>(8));
         call<GET_BLIP_INFO_ID_COORD>(blip);const V3 w=hasil();
-        tx=w.x;ty=w.y;tz=w.z;mobil=c;fase=PILIH;mulai=now;
+        tx=pinX=w.x;ty=pinY=w.y;tz=w.z;
+        harga=200+int(__builtin_sqrtf(jarak2(b,pinX,pinY))/2.0f);
+        const uint32_t st=statUang(p);
+        if(st&&uang(st)<harga){kabari("Uang tidak cukup untuk jarak ini",now);return;}
+        mobil=c;fase=PILIH;mulai=now;
         return;
     }
     if(!ada(mobil)||(fase!=PILIH&&fase!=DATANG&&(!ada(truk)||!ada(sopir)))){selesai(p,false,now,"Derek dibatalkan");return;}
@@ -112,6 +129,7 @@ static void tick(uint32_t now){
     if(fase==PILIH){
         matikan(74);matikan(85);matikan(19);
         teks("Kiri: naik di truk   Kanan: tetap di mobil",.24f);
+        static char t[24]; snprintf(t,sizeof t,"Biaya $%d",harga); teks(t,.28f);
         if(baru(189)){diMobil=false;fase=DATANG;mulai=now;kabari("Menghubungi layanan derek...",now);}
         else if(baru(190)){diMobil=true;fase=DATANG;mulai=now;kabari("Menghubungi layanan derek...",now);}
         else if(now-mulai>15000)selesai(p,false,now,"Panggilan ditutup");
@@ -123,32 +141,57 @@ static void tick(uint32_t now){
         if(!ada(truk)||!ada(sopir)){selesai(p,false,now,"Derek dibatalkan");return;}
         const V3 m=posisi(mobil),t=posisi(truk);
         if(jarak2(t,m.x,m.y)>15.0f*15.0f&&now-mulai<40000)return;
-        // Naikkan ke bak lalu kunci.
+        // Taruh sedikit di atas bak, biarkan roda menapak sendiri, baru dikunci.
         call<SET_VEHICLE_FORWARD_SPEED>(truk,bits(0));
-        call<ATTACH_ENTITY_TO_ENTITY>(mobil,truk,0,bits(0),bits(-2.8f),bits(0.95f),bits(7.0f),bits(0),bits(0),0,0,0,0,2,1);
+        call<FREEZE_ENTITY_POSITION>(truk,1);
+        const V3 atas=offset(truk,0,-2.8f,2.0f);
+        call<GET_ENTITY_ROTATION>(truk,2);const V3 rot=hasil();
+        call<SET_ENTITY_COORDS_NO_OFFSET>(mobil,bits(atas.x),bits(atas.y),bits(atas.z),0,0,0);
+        call<SET_ENTITY_ROTATION>(mobil,bits(rot.x+8.0f),bits(rot.y),bits(rot.z),2,1);
+        call<SET_VEHICLE_HANDBRAKE>(mobil,1);
+        call<ACTIVATE_PHYSICS>(mobil);
         call<SET_PED_INTO_VEHICLE>(p,diMobil?mobil:truk,diMobil?-1:0);
-        call<TASK_VEHICLE_DRIVE_TO_COORD_LONGRANGE>(sopir,truk,bits(tx),bits(ty),bits(tz),bits(18.0f),786603,bits(15.0f));
-        fase=ANTAR;mulai=now;tahanBawah=0;
+        fase=MUAT;mulai=now;
+        return;
+    }
+    if(fase==MUAT){
+        teks("Menaikkan mobil...",.24f);
+        call<ACTIVATE_PHYSICS>(mobil);
+        if(now-mulai<2500)return;
+        const V3 m=posisi(mobil);
+        call<GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS>(truk,bits(m.x),bits(m.y),bits(m.z));V3 o=hasil();
+        call<GET_ENTITY_ROTATION>(mobil,2);const V3 rm=hasil();
+        call<GET_ENTITY_ROTATION>(truk,2);const V3 rt=hasil();
+        float px=rm.x-rt.x,py=rm.y-rt.y;
+        // Kalau mobilnya jatuh dari bak, pakai posisi cadangan.
+        if(o.x<-1.0f||o.x>1.0f||o.y<-6.0f||o.y>0.0f||o.z<0.3f||o.z>2.5f){o={0,-2.8f,0.75f};px=8.0f;py=0;}
+        call<SET_VEHICLE_HANDBRAKE>(mobil,0);
+        call<ATTACH_ENTITY_TO_ENTITY>(mobil,truk,0,bits(o.x),bits(o.y),bits(o.z),bits(px),bits(py),bits(0),0,0,0,0,2,1);
+        call<FREEZE_ENTITY_POSITION>(truk,0);
+        // Tujuan dipindah ke jalan terdekat dari pin, supaya bisa dicapai truk.
+        V3 jalan;float arah; if(titikJalan(tx,ty,tz,jalan,arah)){tx=jalan.x;ty=jalan.y;tz=jalan.z;}
+        antar();
+        fase=ANTAR;mulai=now;tahanBawah=0;diam=0;ulang=0;
         return;
     }
     // ANTAR
     matikan(19);
     teks("Diantar ke tujuan. Tahan D-pad bawah: lewati",.24f);
     tahanBawah=tekan(19)?tahanBawah+dt:0;
-    if(tahanBawah>1500){ // sopir nyangkut / malas menunggu
-        V3 pos;float arah;
-        if(titikJalan(tx,ty,tz,pos,arah)){
-            call<SET_ENTITY_COORDS>(truk,bits(pos.x),bits(pos.y),bits(pos.z),0,0,0,0);
-            call<SET_ENTITY_HEADING>(truk,bits(arah));
-        }
+    // Sopir berhenti di jalan: suruh jalan lagi; kalau tetap macet, langsung dipindah ke tujuan.
+    if(real(uint32_t(call<GET_ENTITY_SPEED>(truk)))<1.0f)diam+=dt; else diam=0;
+    if(diam>6000){diam=0; if(++ulang>=3)tahanBawah=2000; else antar();}
+    if(tahanBawah>1500){
+        call<SET_ENTITY_COORDS>(truk,bits(tx),bits(ty),bits(tz),0,0,0,0);
         tahanBawah=0;
     }
-    if(jarak2(posisi(truk),tx,ty)<30.0f*30.0f){
+    if(jarak2(posisi(truk),tx,ty)<30.0f*30.0f||jarak2(posisi(truk),pinX,pinY)<30.0f*30.0f){
         call<SET_VEHICLE_FORWARD_SPEED>(truk,bits(0));
-        selesai(p,true,now,"Sudah sampai. Biaya derek $50");
+        selesai(p,true,now,"Sudah sampai di titik tujuan");
     }
 }
-D4_PLUGIN_V2(init,tick,0,PLAYER_PED_ID,GET_VEHICLE_PED_IS_IN,DOES_ENTITY_EXIST,GET_ENTITY_COORDS,GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS,
+D4_PLUGIN_V2(init,tick,0,REQUEST_COLLISION_AT_COORD,GET_GROUND_Z_FOR_3D_COORD,FREEZE_ENTITY_POSITION,SET_ENTITY_COORDS_NO_OFFSET,SET_ENTITY_ROTATION,GET_ENTITY_ROTATION,
+    SET_VEHICLE_HANDBRAKE,ACTIVATE_PHYSICS,GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS,GET_ENTITY_SPEED,SET_DRIVER_ABILITY,PLAYER_PED_ID,GET_VEHICLE_PED_IS_IN,DOES_ENTITY_EXIST,GET_ENTITY_COORDS,GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS,
     SET_TEXT_FONT,SET_TEXT_SCALE,SET_TEXT_COLOUR,BEGIN_TEXT_COMMAND_DISPLAY_TEXT,ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME,
     END_TEXT_COMMAND_DISPLAY_TEXT,DISABLE_CONTROL_ACTION,IS_DISABLED_CONTROL_JUST_PRESSED,IS_DISABLED_CONTROL_PRESSED,
     GET_CLOSEST_VEHICLE_NODE_WITH_HEADING,GET_ENTITY_MODEL,STAT_GET_INT,STAT_SET_INT,DETACH_ENTITY,SET_ENTITY_COORDS,
