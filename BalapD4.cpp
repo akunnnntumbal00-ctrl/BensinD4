@@ -25,7 +25,7 @@ static bool siaga[POL];                      // menunggu di depan
 static uint32_t tembakPol[POL],tembakHeli[HP],ledakRoket=0;
 static int roket[HP];
 static uint32_t jenisPolisi(int j){return j<8?POLISI:j<14?SUV:MOTOR;}
-static constexpr float NGEBUT=250.0f*0.44704f,NOS=280.0f*0.44704f; // mph ke m/detik
+static constexpr float NGEBUT=160.0f*0.44704f,NOS=200.0f*0.44704f; // mph ke m/detik
 // Rute keliling map. Titik 0 = start sekaligus finis. Koordinat perkiraan.
 static const float RUTE[][3]={
     {-410,-495,25},                                                     // start, Del Perro Fwy
@@ -276,7 +276,7 @@ static void lepas(){
 }
 static void jalankan(int i){
     const float* c=tujuan(i);
-    call<TASK_VEHICLE_DRIVE_TO_COORD_LONGRANGE>(sopir[i],mobil[i],bits(c[0]),bits(c[1]),bits(c[2]),bits(NGEBUT),524320,bits(20.0f));
+    call<TASK_VEHICLE_DRIVE_TO_COORD_LONGRANGE>(sopir[i],mobil[i],bits(c[0]),bits(c[1]),bits(c[2]),bits(NGEBUT),524348,bits(20.0f));
 }
 static int orang(int v,uint32_t model,int kursi){
     const int o=int(call<CREATE_PED_INSIDE_VEHICLE>(v,4,model,kursi,0,0));
@@ -679,6 +679,35 @@ static void cekBenturan(int i,uint32_t now){
     rusak[i][sisi]+=250.0f+keras*50.0f; // menumpuk: makin sering makin parah
     penyokkan(mobil[i],sisi,rusak[i][sisi]);
 }
+// Bantuan setir: "mata" di depan dan samping, lalu mobil didorong halus ke sisi kosong.
+static uint32_t cekSetir[BALAP];
+static bool adaBenda(int v,float x0,float y0,float x1,float y1,int jenis){
+    const V3 a=offset(v,x0,y0,0.3f),b=offset(v,x1,y1,0.3f);
+    static int kenaSinar,entitas; static uint64_t ujung[3],normal[3]; kenaSinar=0;
+    const int h=int(call<START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE>(bits(a.x),bits(a.y),bits(a.z),bits(b.x),bits(b.y),bits(b.z),jenis,v,7));
+    call<GET_SHAPE_TEST_RESULT>(h,ptr(&kenaSinar),ptr(ujung),ptr(normal),ptr(&entitas));
+    return kenaSinar!=0;
+}
+static void bantuSetir(int i,uint32_t now){
+    if(now-cekSetir[i]<150||mogokSampai[i])return;
+    cekSetir[i]=now;
+    const int v=mobil[i];
+    const float laju=real(uint32_t(call<GET_ENTITY_SPEED>(v)));
+    if(laju<8.0f)return;
+    const float pandang=10.0f+laju*0.6f; // makin kencang makin jauh melihat
+    float dorong=0.0f;
+    if(adaBenda(v,0,2.5f,0,pandang,2)){ // mobil di depan: ambil sisi yang kosong
+        if(!adaBenda(v,-1.0f,1.0f,-4.0f,pandang,1|2|16))dorong=-1.2f;
+        else if(!adaBenda(v,1.0f,1.0f,4.0f,pandang,1|2|16))dorong=1.2f;
+    }
+    // Pembatas atau tembok di samping / serong depan.
+    const bool kiri=adaBenda(v,0,1.0f,-2.6f,1.0f,1|16)||adaBenda(v,-0.9f,2.0f,-2.6f,pandang*0.6f,1|16);
+    const bool kanan=adaBenda(v,0,1.0f,2.6f,1.0f,1|16)||adaBenda(v,0.9f,2.0f,2.6f,pandang*0.6f,1|16);
+    if(kiri&&!kanan)dorong=1.0f;
+    else if(kanan&&!kiri)dorong=-1.0f;
+    if(dorong!=0.0f)
+        call<APPLY_FORCE_TO_ENTITY>(v,1,bits(dorong),bits(0.0f),bits(0.0f),bits(0.0f),bits(0.0f),bits(0.0f),0,1,1,1,0,1);
+}
 // Dipanggil tiap frame: sinar, NOS, dan laju tiap pembalap yang berubah-ubah.
 static void efekBalap(uint32_t now){
     if(sinarSasaran>=0&&hidup(mobil[sinarUnit])&&balapHidup(sinarSasaran)){
@@ -694,7 +723,8 @@ static void efekBalap(uint32_t now){
         if(!balapHidup(i))continue;
         const int v=mobil[i];
         cekBenturan(i,now);
-        if(ganti&&!nosSampai[i])call<SET_ENTITY_MAX_SPEED>(v,bits((235+rnd(16))*0.44704f));
+        bantuSetir(i,now);
+        if(ganti&&!nosSampai[i])call<SET_ENTITY_MAX_SPEED>(v,bits((145+rnd(16))*0.44704f));
         bool bahaya=sinarSasaran==i;
         if(!nosSampai[i]&&now>=nosBoleh[i]&&!mogokSampai[i]){
             const V3 m=posisi(v);
@@ -793,7 +823,7 @@ static void hitungMundur(uint32_t now){
             if(!balapHidup(i))continue;
             call<FREEZE_ENTITY_POSITION>(mobil[i],0);
             call<SET_VEHICLE_FORWARD_SPEED>(mobil[i],bits(20.0f));
-            call<MODIFY_VEHICLE_TOP_SPEED>(mobil[i],bits(120.0f));
+            call<MODIFY_VEHICLE_TOP_SPEED>(mobil[i],bits(40.0f));
             call<SET_DRIVER_ABILITY>(sopir[i],bits(1.0f));
             call<SET_DRIVER_AGGRESSIVENESS>(sopir[i],bits(0.3f));
             call<SET_ENTITY_MAX_SPEED>(mobil[i],bits(NGEBUT));
@@ -1232,4 +1262,4 @@ D4_PLUGIN_V2(init,tick,0,GET_VEHICLE_LIVERY_COUNT,SET_VEHICLE_LIVERY,SET_TEXT_CE
     CREATE_PED,SET_VEHICLE_TYRES_CAN_BURST,SET_VEHICLE_EXTRA_COLOURS,SET_VEHICLE_WINDOW_TINT,
     DO_SCREEN_FADE_OUT,DO_SCREEN_FADE_IN,REQUEST_COLLISION_AT_COORD,TASK_SHOOT_AT_ENTITY,SET_ENTITY_HEALTH,DISABLE_CONTROL_ACTION,IS_DISABLED_CONTROL_JUST_PRESSED,TASK_START_SCENARIO_IN_PLACE,
     TASK_ENTER_VEHICLE,SET_PED_RANDOM_COMPONENT_VARIATION,SET_VEHICLE_DOORS_LOCKED,SET_VEHICLE_DAMAGE,
-    DELETE_ENTITY,ATTACH_ENTITY_TO_ENTITY,DETACH_ENTITY,PLAY_PED_AMBIENT_SPEECH_NATIVE,GET_GROUND_Z_FOR_3D_COORD,SET_ENTITY_PROOFS,SET_VEHICLE_DOORS_SHUT,CREATE_OBJECT,PLACE_OBJECT_ON_GROUND_PROPERLY,SET_VEHICLE_TYRE_BURST,GET_NTH_CLOSEST_VEHICLE_NODE_WITH_HEADING,SET_ENTITY_MAX_SPEED,REQUEST_NAMED_PTFX_ASSET,HAS_NAMED_PTFX_ASSET_LOADED,GET_ENTITY_SPEED,USE_PARTICLE_FX_ASSET,SET_PARTICLE_FX_NON_LOOPED_COLOUR,START_PARTICLE_FX_NON_LOOPED_ON_ENTITY,IS_VEHICLE_DRIVEABLE,SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME,SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME,SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED,SET_VEHICLE_STRONG,SMASH_VEHICLE_WINDOW,SET_VEHICLE_DOOR_BROKEN,GET_ENTITY_SPEED_VECTOR,HAS_ENTITY_COLLIDED_WITH_ANYTHING,PLAYER_PED_ID)
+    DELETE_ENTITY,ATTACH_ENTITY_TO_ENTITY,DETACH_ENTITY,PLAY_PED_AMBIENT_SPEECH_NATIVE,GET_GROUND_Z_FOR_3D_COORD,SET_ENTITY_PROOFS,SET_VEHICLE_DOORS_SHUT,CREATE_OBJECT,PLACE_OBJECT_ON_GROUND_PROPERLY,SET_VEHICLE_TYRE_BURST,GET_NTH_CLOSEST_VEHICLE_NODE_WITH_HEADING,SET_ENTITY_MAX_SPEED,REQUEST_NAMED_PTFX_ASSET,HAS_NAMED_PTFX_ASSET_LOADED,GET_ENTITY_SPEED,USE_PARTICLE_FX_ASSET,SET_PARTICLE_FX_NON_LOOPED_COLOUR,START_PARTICLE_FX_NON_LOOPED_ON_ENTITY,IS_VEHICLE_DRIVEABLE,SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME,SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME,SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED,SET_VEHICLE_STRONG,SMASH_VEHICLE_WINDOW,SET_VEHICLE_DOOR_BROKEN,GET_ENTITY_SPEED_VECTOR,HAS_ENTITY_COLLIDED_WITH_ANYTHING,START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE,GET_SHAPE_TEST_RESULT,APPLY_FORCE_TO_ENTITY,PLAYER_PED_ID)
