@@ -61,7 +61,7 @@ static uint32_t waktuSerah[BALAP],satuSejak=0;
 static int lelang[BALAP],arahLelang=0; static int stok[BALAP]; // 0 kosong, 1 sitaan, 2 bangkai
 
 static int blipLelang=0; static bool diam[BALAP]; // mobil asli yang masih dibekukan di lot
-static const float SITA[3]={880.0f,-2150.0f,30.0f}; // Cypress Flats, perkiraan
+static float SITA[3]={-1600.0f,-890.0f,9.0f}; // parkiran Del Perro Beach (perkiraan sampai dikunci)
 static int blipSita=0,derek=0,sopirDerek=0,tahapDerek=0,bawaan=0; static uint32_t waktuDerek=0;
 static const float LELANG[3]={-1336.0f,-3044.0f,13.9f}; // apron hanggar LSIA, perkiraan
 // Adegan hukuman mati di gurun (lapangan terbang Sandy Shores, perkiraan)
@@ -833,24 +833,47 @@ static void hitungMundur(uint32_t now){
 }
 
 static bool init(){return engine==1611||engine==1730;}
-// Tempat parkir diambil dari titik jalan Cypress Flats (bukan dinding/air), minimal berjarak 14 m.
-static V3 tempat[BALAP]; static float arahTempat[BALAP]; static bool tempatSiap=false;
-static void siapkanTempat(){
-    if(tempatSiap)return;
-    int n=0;
-    for(int k=1;k<=250&&n<BALAP;k+=2){
-        static uint64_t p[3]; static float h; static int lajur; p[0]=p[1]=p[2]=0; h=0;
-        if(!ya(call<GET_NTH_CLOSEST_VEHICLE_NODE_WITH_HEADING>(bits(SITA[0]),bits(SITA[1]),bits(SITA[2]),k,ptr(p),ptr(&h),ptr(&lajur),1,bits(3.0f),0)))continue;
-        const V3 q={real(uint32_t(p[0])),real(uint32_t(p[1])),real(uint32_t(p[2]))};
-        bool bebas=jarak2(q,{SITA[0],SITA[1],SITA[2]})<350.0f*350.0f;
-        for(int j=0;j<n&&bebas;++j)bebas=jarak2(q,tempat[j])>=14.0f*14.0f;
-        if(bebas){tempat[n]=q;arahTempat[n]=h;++n;}
+static int rnd(int n);
+static char* sambung(char* d,const char* a);
+static char* sambungAngka(char* d,int h);
+// Satu baris petak parkir: titik petak pertama + jarak ke petak sebelahnya.
+// Setelah dikunci di game, angka di layar bisa ditulis tetap di sini.
+static float geserX=3.4f,geserY=0.0f,arahParkir=0.0f;
+static bool tempatSiap=false; static int langkahKunci=0;
+static V3 slot(int i){return {SITA[0]+geserX*i,SITA[1]+geserY*i,SITA[2]+0.5f};}
+// Berdiri di tengah petak, hadap sesuai arah parkir, tahan D-pad bawah 2 detik.
+// Ulangi di petak sebelahnya.
+static void kunciParkir(uint32_t now){
+    static uint32_t tahanSejak=0; static bool sudah=false; static char teks[128];
+    const int p=ped(); if(!p||ya(call<IS_PED_IN_ANY_VEHICLE>(p,0)))return;
+    const V3 v=posisi(p);
+    const float dx=v.x-SITA[0],dy=v.y-SITA[1];
+    if(langkahKunci==0&&dx*dx+dy*dy>500.0f*500.0f)return;
+    if(!tempatSiap)tulis(langkahKunci?"Pindah ke petak SEBELAH, tahan D-pad bawah":
+        "Berdiri di petak parkir pertama, tahan D-pad bawah",0.3f,0.07f,0.4f,255,220,0);
+    call<DISABLE_CONTROL_ACTION>(0,19,1);
+    if(!ya(call<IS_DISABLED_CONTROL_PRESSED>(0,19))){tahanSejak=0;sudah=false;return;}
+    if(!tahanSejak)tahanSejak=now;
+    if(sudah||now-tahanSejak<2000)return;
+    sudah=true;
+    if(langkahKunci==0){
+        SITA[0]=v.x;SITA[1]=v.y;SITA[2]=v.z-1.0f;
+        arahParkir=real(uint32_t(call<GET_ENTITY_HEADING>(p)));
+        langkahKunci=1;tempatSiap=false;info("Petak pertama tersimpan",now);
+    }else{
+        if(dx*dx+dy*dy<2.0f*2.0f||dx*dx+dy*dy>8.0f*8.0f){info("Harus di petak tepat sebelahnya",now);return;}
+        geserX=dx;geserY=dy;langkahKunci=0;tempatSiap=true;hapusBlip(blipSita);
+        for(int i=0;i<BALAP;++i)if(ada(lelang[i])){call<FREEZE_ENTITY_POSITION>(lelang[i],1);diam[i]=true;}
+        char* d=sambung(teks,"Parkir terkunci. X ");
+        const float a[6]={SITA[0],SITA[1],SITA[2],arahParkir,geserX*100.0f,geserY*100.0f};
+        const char* nama[6]={""," Y "," Z "," H "," GX "," GY "};
+        for(int k=0;k<6;++k){
+            d=sambung(d,nama[k]);
+            if(a[k]<0)d=sambung(d,"-");
+            d=sambungAngka(d,int(a[k]<0?-a[k]:a[k]));
+        }
+        info(teks,now);pesanSampai=now+30000; // screenshot lalu kirim
     }
-    tempatSiap=n==BALAP;
-}
-static V3 slot(int i){ // sementara (belum termuat) pakai posisi cadangan
-    if(tempatSiap)return tempat[i];
-    return {SITA[0]+(i%4)*12.0f-18.0f,SITA[1]+(i/4)*14.0f-28.0f,SITA[2]+0.5f};
 }
 // Mobil sitaan dan bangkai asli dipindah ke lot, kerusakannya ikut.
 static void kecepatanNormal(int v){
@@ -954,6 +977,27 @@ static bool adeganHukum(uint32_t now){
     }
     return false;
 }
+static V3 posLalu[BALAP]; static uint32_t posWaktu[BALAP];
+// 15 detik tidak bergeser 150 m = muter/nyangkut: taruh di titik jalan ke arah tujuan.
+static void cekMuter(int i,uint32_t now){
+    const V3 m=posisi(mobil[i]);
+    if(now-posWaktu[i]>30000){posWaktu[i]=now;posLalu[i]=m;return;}
+    if(now-posWaktu[i]<15000)return;
+    const bool diam_=jarak2(m,posLalu[i])<150.0f*150.0f;
+    posWaktu[i]=now;posLalu[i]=m;
+    if(!diam_||mogokSampai[i])return;
+    const float* c=tujuan(i);
+    const float dx=c[0]-m.x,dy=c[1]-m.y,d=__builtin_sqrtf(dx*dx+dy*dy);
+    V3 q;float arah;
+    if(d<1.0f||!titikJalan({m.x+dx/d*80.0f,m.y+dy/d*80.0f,m.z},q,arah))return;
+    float beda=arah-__builtin_atan2f(-dx,dy)*57.2958f;
+    while(beda>180)beda-=360; while(beda<-180)beda+=360;
+    if(beda>90||beda<-90)arah+=180.0f;
+    call<SET_ENTITY_COORDS>(mobil[i],bits(q.x),bits(q.y),bits(q.z+0.5f),0,0,0,0);
+    call<SET_ENTITY_HEADING>(mobil[i],bits(arah));
+    call<SET_VEHICLE_FORWARD_SPEED>(mobil[i],bits(25.0f));
+    jalankan(i);
+}
 static void balapan(uint32_t now){
     if(menangPada){ // 5 detik bertahan sudah lewat: hukuman di gurun
         if(!adeganHukum(now))return;
@@ -990,7 +1034,7 @@ static void balapan(uint32_t now){
     for(int i=0;i<BALAP;++i){ // rute diputari terus sampai tersisa satu
         if(!balapHidup(i))continue;
         const float* c=tujuan(i); const V3 m=posisi(mobil[i]);
-        if((m.x-c[0])*(m.x-c[0])+(m.y-c[1])*(m.y-c[1])>200.0f*200.0f)continue;
+        if((m.x-c[0])*(m.x-c[0])+(m.y-c[1])*(m.y-c[1])>300.0f*300.0f){cekMuter(i,now);continue;}
         ++tahap[i];
         jalankan(i);
     }
@@ -1143,7 +1187,6 @@ static void sitaTick(){
     const int p=ped();if(!p)return;
     const V3 v=posisi(p);
     const float dx=v.x-SITA[0],dy=v.y-SITA[1],d=dx*dx+dy*dy;
-    if(d<=150.0f*150.0f)siapkanTempat();
     for(int i=0;i<BALAP;++i){
         if(!stok[i]||(i==barang&&tahapDerek))continue;
         if(d>200.0f*200.0f){ // jauh: bekukan supaya tidak jatuh menembus tanah
@@ -1158,7 +1201,7 @@ static void sitaTick(){
         if(!ya(call<GET_GROUND_Z_FOR_3D_COORD>(bits(q.x),bits(q.y),bits(q.z+3.0f),ptr(&z),0)))continue;
         call<SET_ENTITY_COORDS>(lelang[i],bits(q.x),bits(q.y),bits(z+0.5f),0,0,0,0);
         call<FREEZE_ENTITY_POSITION>(lelang[i],0);
-        call<SET_ENTITY_HEADING>(lelang[i],bits(arahTempat[i]));
+        call<SET_ENTITY_HEADING>(lelang[i],bits(arahParkir));
         call<SET_VEHICLE_ON_GROUND_PROPERLY>(lelang[i]);
         diam[i]=false;
     }
@@ -1230,7 +1273,7 @@ static void tick(uint32_t now){
         call<SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME>(bits(0.1f));
     }
     if(fase==BALAPAN){cekDuri(now);efekBalap(now);}
-    if(fase==SANTAI){sitaTick();lelangTick(now);}
+    if(fase==SANTAI){kunciParkir(now);sitaTick();lelangTick(now);}
     if(fase==BALAPAN)
     gambarKabar(now);
     if(now<pesanSampai)tulis(pesan,0.3f,0.22f,0.5f,255,220,0);
@@ -1262,4 +1305,4 @@ D4_PLUGIN_V2(init,tick,0,GET_VEHICLE_LIVERY_COUNT,SET_VEHICLE_LIVERY,SET_TEXT_CE
     CREATE_PED,SET_VEHICLE_TYRES_CAN_BURST,SET_VEHICLE_EXTRA_COLOURS,SET_VEHICLE_WINDOW_TINT,
     DO_SCREEN_FADE_OUT,DO_SCREEN_FADE_IN,REQUEST_COLLISION_AT_COORD,TASK_SHOOT_AT_ENTITY,SET_ENTITY_HEALTH,DISABLE_CONTROL_ACTION,IS_DISABLED_CONTROL_JUST_PRESSED,TASK_START_SCENARIO_IN_PLACE,
     TASK_ENTER_VEHICLE,SET_PED_RANDOM_COMPONENT_VARIATION,SET_VEHICLE_DOORS_LOCKED,SET_VEHICLE_DAMAGE,
-    DELETE_ENTITY,ATTACH_ENTITY_TO_ENTITY,DETACH_ENTITY,PLAY_PED_AMBIENT_SPEECH_NATIVE,GET_GROUND_Z_FOR_3D_COORD,SET_ENTITY_PROOFS,SET_VEHICLE_DOORS_SHUT,CREATE_OBJECT,PLACE_OBJECT_ON_GROUND_PROPERLY,SET_VEHICLE_TYRE_BURST,GET_NTH_CLOSEST_VEHICLE_NODE_WITH_HEADING,SET_ENTITY_MAX_SPEED,REQUEST_NAMED_PTFX_ASSET,HAS_NAMED_PTFX_ASSET_LOADED,GET_ENTITY_SPEED,USE_PARTICLE_FX_ASSET,SET_PARTICLE_FX_NON_LOOPED_COLOUR,START_PARTICLE_FX_NON_LOOPED_ON_ENTITY,IS_VEHICLE_DRIVEABLE,SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME,SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME,SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED,SET_VEHICLE_STRONG,SMASH_VEHICLE_WINDOW,SET_VEHICLE_DOOR_BROKEN,GET_ENTITY_SPEED_VECTOR,HAS_ENTITY_COLLIDED_WITH_ANYTHING,START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE,GET_SHAPE_TEST_RESULT,APPLY_FORCE_TO_ENTITY,PLAYER_PED_ID)
+    DELETE_ENTITY,ATTACH_ENTITY_TO_ENTITY,DETACH_ENTITY,PLAY_PED_AMBIENT_SPEECH_NATIVE,GET_GROUND_Z_FOR_3D_COORD,SET_ENTITY_PROOFS,SET_VEHICLE_DOORS_SHUT,CREATE_OBJECT,PLACE_OBJECT_ON_GROUND_PROPERLY,SET_VEHICLE_TYRE_BURST,GET_NTH_CLOSEST_VEHICLE_NODE_WITH_HEADING,SET_ENTITY_MAX_SPEED,REQUEST_NAMED_PTFX_ASSET,HAS_NAMED_PTFX_ASSET_LOADED,GET_ENTITY_SPEED,USE_PARTICLE_FX_ASSET,SET_PARTICLE_FX_NON_LOOPED_COLOUR,START_PARTICLE_FX_NON_LOOPED_ON_ENTITY,IS_VEHICLE_DRIVEABLE,SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME,SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME,SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED,SET_VEHICLE_STRONG,SMASH_VEHICLE_WINDOW,SET_VEHICLE_DOOR_BROKEN,GET_ENTITY_SPEED_VECTOR,HAS_ENTITY_COLLIDED_WITH_ANYTHING,START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE,GET_SHAPE_TEST_RESULT,APPLY_FORCE_TO_ENTITY,IS_DISABLED_CONTROL_PRESSED,PLAYER_PED_ID)
